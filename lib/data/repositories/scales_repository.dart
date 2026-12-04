@@ -172,6 +172,33 @@ class ScalesRepository {
     );
   }
 
+  /// Exclui várias atribuições de uma vez — a seleção múltipla da tela
+  /// Escalas. Devolve quantas saíram.
+  ///
+  /// Uma `transaction` só, como a cópia de semana: as transações do
+  /// `OutboxHelper` viram savepoints, e uma falha no meio não deixa metade da
+  /// seleção apagada. Cada linha continua sendo uma entrada na outbox (soft
+  /// delete, a mesma permissão da exclusão avulsa) — um 403 numa delas
+  /// reverte só ela.
+  ///
+  /// Ids que já não estão no cache (o sync os removeu enquanto a seleção
+  /// estava aberta) são ignorados: não há o que excluir, e uma entrada na
+  /// outbox para linha inexistente voltaria do servidor como 0 linhas.
+  Future<int> deleteAssignments(Iterable<String> ids) {
+    final unique = ids.toSet();
+    if (unique.isEmpty) return Future.value(0);
+    return _db.transaction(() async {
+      final present = await (_db.select(_db.scaleAssignmentRows)
+            ..where((t) => t.id.isIn(unique)))
+          .map((r) => r.id)
+          .get();
+      for (final id in present) {
+        await deleteAssignment(id);
+      }
+      return present.length;
+    });
+  }
+
   /// Quantas atribuições a escala tem na semana que começa em [weekStart].
   ///
   /// A tela usa isto para decidir, antes de copiar, se há o que copiar e se o

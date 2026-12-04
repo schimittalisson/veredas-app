@@ -46,6 +46,18 @@ class ScaleTabView extends ConsumerStatefulWidget {
 class _ScaleTabViewState extends ConsumerState<ScaleTabView> {
   late DateTime _periodStart;
 
+  /// Seleção múltipla, para excluir várias atribuições de uma vez.
+  ///
+  /// Mora aqui, e não num provider: é estado de apresentação desta aba, e
+  /// some com ela. Enquanto dura, o navegador de período dá lugar à barra de
+  /// seleção — trocar de semana com itens marcados deixaria marcados itens
+  /// que a pessoa não está vendo.
+  bool _selecting = false;
+
+  /// Sempre um conjunto novo a cada mudança: o `_SelectionScope` compara por
+  /// identidade para decidir se reconstrói as células.
+  Set<String> _selected = const {};
+
   @override
   void initState() {
     super.initState();
@@ -148,40 +160,263 @@ class _ScaleTabViewState extends ConsumerState<ScaleTabView> {
     }
   }
 
+  /// Entra no modo de seleção, já com [firstId] marcado quando veio de um
+  /// toque longo numa atribuição.
+  void _startSelection([String? firstId]) {
+    if (!widget.canEdit) return;
+    setState(() {
+      _selecting = true;
+      _selected = {?firstId};
+    });
+  }
+
+  void _toggleSelected(String id) {
+    setState(() {
+      _selected = _selected.contains(id)
+          ? ({..._selected}..remove(id))
+          : {..._selected, id};
+    });
+  }
+
+  void _cancelSelection() {
+    setState(() {
+      _selecting = false;
+      _selected = const {};
+    });
+  }
+
+  Future<void> _deleteSelected() async {
+    final l = AppLocalizations.of(context);
+    final ids = _selected;
+    if (ids.isEmpty) return;
+
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: l.scales_delete_selected_title(ids.length),
+      message: l.scales_delete_selected_message,
+      confirmLabel: l.action_delete,
+    );
+    if (!confirmed || !mounted) return;
+
+    try {
+      final deleted =
+          await ref.read(scalesRepositoryProvider).deleteAssignments(ids);
+      if (!mounted) return;
+      _cancelSelection();
+      showAppToast(context, l.scales_deleted_count(deleted));
+    } catch (_) {
+      // Local (cache + outbox), como a cópia: falha aqui é do drift.
+      if (mounted) showAppToast(context, l.error_generic, isError: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final cadence = widget.scaleType.cadence;
+    final onSelect = widget.canEdit && !_selecting ? _startSelection : null;
 
+    final selectionBar = _SelectionBar(
+      count: _selected.length,
+      onCancel: _cancelSelection,
+      onDelete: _deleteSelected,
+    );
+
+    final Widget content;
     if (cadence == 'adhoc') {
-      return _AdhocView(
-        scaleType: widget.scaleType,
-        canEdit: widget.canEdit,
+      content = Column(
+        children: [
+          if (_selecting) ...[
+            selectionBar,
+            Container(height: 0.5, color: colors.separator),
+          ],
+          Expanded(
+            child: _AdhocView(
+              scaleType: widget.scaleType,
+              canEdit: widget.canEdit,
+              onSelect: onSelect,
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = Column(
+        children: [
+          if (_selecting)
+            selectionBar
+          else
+            _PeriodNavigator(
+              cadence: cadence,
+              periodStart: _periodStart,
+              onPrevious: _previousPeriod,
+              onNext: _nextPeriod,
+              onToday: _goToToday,
+              onCopyPreviousWeek: _canCopyWeek ? _copyPreviousWeek : null,
+            ),
+          // Meio pixel é a espessura do separador do iOS — o Divider do
+          // Material não existe aqui.
+          Container(height: 0.5, color: colors.separator),
+          Expanded(
+            child: _PeriodBody(
+              scaleType: widget.scaleType,
+              periodStart: _periodStart,
+              canEdit: widget.canEdit,
+              onCopyPreviousWeek: _canCopyWeek ? _copyPreviousWeek : null,
+              onSelect: onSelect,
+            ),
+          ),
+        ],
       );
     }
 
-    return Column(
-      children: [
-        _PeriodNavigator(
-          cadence: cadence,
-          periodStart: _periodStart,
-          onPrevious: _previousPeriod,
-          onNext: _nextPeriod,
-          onToday: _goToToday,
-          onCopyPreviousWeek: _canCopyWeek ? _copyPreviousWeek : null,
-        ),
-        // Meio pixel é a espessura do separador do iOS — o Divider do Material
-        // não existe aqui.
-        Container(height: 0.5, color: colors.separator),
-        Expanded(
-          child: _PeriodBody(
-            scaleType: widget.scaleType,
-            periodStart: _periodStart,
-            canEdit: widget.canEdit,
-            onCopyPreviousWeek: _canCopyWeek ? _copyPreviousWeek : null,
+    // O "voltar" do sistema (gesto do Android, botão do aparelho) sai da
+    // seleção antes de sair da tela — é o que a pessoa espera de um modo.
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selecting) _cancelSelection();
+      },
+      child: _SelectionScope(
+        active: _selecting,
+        selected: _selected,
+        onToggle: _toggleSelected,
+        onStart: widget.canEdit ? _startSelection : null,
+        child: content,
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Seleção múltipla
+// ---------------------------------------------------------------------------
+
+/// Leva o estado da seleção até as células e linhas da lista, sem passá-lo
+/// por cada construtor no caminho (grade, lista, adhoc, "Anteriores").
+class _SelectionScope extends InheritedWidget {
+  const _SelectionScope({
+    required this.active,
+    required this.selected,
+    required this.onToggle,
+    required this.onStart,
+    required super.child,
+  });
+
+  final bool active;
+  final Set<String> selected;
+  final void Function(String id) onToggle;
+
+  /// Toque longo numa atribuição: entra na seleção com ela marcada. Nulo para
+  /// quem não pode editar.
+  final void Function([String? firstId])? onStart;
+
+  static _SelectionScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_SelectionScope>();
+
+  @override
+  bool updateShouldNotify(_SelectionScope old) =>
+      active != old.active ||
+      !identical(selected, old.selected) ||
+      (onStart == null) != (old.onStart == null);
+}
+
+/// Ocupa o lugar do navegador de período durante a seleção: Cancelar, a
+/// contagem e Excluir — a barra de edição das listas do iOS.
+class _SelectionBar extends StatelessWidget {
+  const _SelectionBar({
+    required this.count,
+    required this.onCancel,
+    required this.onDelete,
+  });
+
+  final int count;
+  final VoidCallback onCancel;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final colors = context.colors;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Row(
+        children: [
+          CupertinoButton(
+            padding: const EdgeInsets.all(8),
+            minimumSize: Size.zero,
+            onPressed: onCancel,
+            child: Text(
+              l.action_cancel,
+              style: AppTypography.subheadline.copyWith(color: colors.tint),
+            ),
           ),
-        ),
-      ],
+          Expanded(
+            child: Center(
+              child: Text(
+                count == 0
+                    ? l.scales_select_hint
+                    : l.scales_selected_count(count),
+                textAlign: TextAlign.center,
+                style: AppTypography.subheadlineEmphasis
+                    .copyWith(color: colors.label),
+              ),
+            ),
+          ),
+          CupertinoButton(
+            padding: const EdgeInsets.all(8),
+            minimumSize: Size.zero,
+            onPressed: count == 0 ? null : onDelete,
+            child: Text(
+              l.action_delete,
+              style: AppTypography.subheadlineEmphasis.copyWith(
+                color: count == 0 ? colors.tertiaryLabel : colors.destructive,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// O botão "Selecionar" das listas — à direita da linha de resumo.
+class _SelectButton extends StatelessWidget {
+  const _SelectButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return CupertinoButton(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      minimumSize: Size.zero,
+      onPressed: onPressed,
+      child: Text(
+        AppLocalizations.of(context).scales_select,
+        style: AppTypography.subheadline.copyWith(color: colors.tint),
+      ),
+    );
+  }
+}
+
+/// A marca de seleção: círculo vazio ou preenchido, como no Mail do iOS.
+class _SelectionMark extends StatelessWidget {
+  const _SelectionMark({required this.selected, this.size = 22});
+
+  final bool selected;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Icon(
+      selected
+          ? CupertinoIcons.checkmark_circle_fill
+          : CupertinoIcons.circle,
+      size: size,
+      color: selected ? colors.tint : colors.tertiaryLabel,
     );
   }
 }
@@ -299,12 +534,16 @@ class _PeriodBody extends ConsumerWidget {
     required this.periodStart,
     required this.canEdit,
     this.onCopyPreviousWeek,
+    this.onSelect,
   });
 
   final ScaleTypeRow scaleType;
   final DateTime periodStart;
   final bool canEdit;
   final VoidCallback? onCopyPreviousWeek;
+
+  /// Nulo para quem não pode editar, e durante a própria seleção.
+  final void Function([String? firstId])? onSelect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -419,15 +658,33 @@ class _PeriodBody extends ConsumerWidget {
 
         return Column(
           children: [
-            // Resumo "Você está escalado N×".
-            if (currentUserId != null)
+            // Resumo "Você está escalado N×", com "Selecionar" à direita
+            // para quem pode editar.
+            if (currentUserId != null || onSelect != null)
               Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  l.scales_you_count(myCount),
-                  style: AppTypography.subheadline
-                      .copyWith(color: colors.secondaryLabel),
-                  textAlign: TextAlign.center,
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  onSelect != null ? 4 : 12,
+                  4,
+                  onSelect != null ? 4 : 12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: currentUserId != null
+                          ? Text(
+                              l.scales_you_count(myCount),
+                              style: AppTypography.subheadline
+                                  .copyWith(color: colors.secondaryLabel),
+                              textAlign: onSelect != null
+                                  ? TextAlign.start
+                                  : TextAlign.center,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                    if (onSelect != null)
+                      _SelectButton(onPressed: () => onSelect!()),
+                  ],
                 ),
               ),
             // Corpo: tabela com slots ou lista sem slots.
@@ -602,22 +859,31 @@ class _AssignmentCell extends StatelessWidget {
       );
     }
 
-    final isMe =
-        currentUserId != null && isAssignedTo(assignment!, currentUserId!);
-    final people = _peopleOf(assignment!, profileNames, l);
+    final a = assignment!;
+    final isMe = currentUserId != null && isAssignedTo(a, currentUserId!);
+    final people = _peopleOf(a, profileNames, l);
     final labelColor = isMe ? colors.onTintContainer : colors.label;
+    final selection = _SelectionScope.maybeOf(context);
+    final selecting = canEdit && (selection?.active ?? false);
+    final selected = selecting && selection!.selected.contains(a.id);
 
     final cell = Container(
       padding: const EdgeInsets.all(4),
-      decoration: isMe
+      // A borda da célula marcada fica mesmo sem o "Você": na grade estreita
+      // a marca de cima sozinha é fácil de perder.
+      decoration: isMe || selected
           ? BoxDecoration(
-              color: colors.tintContainer,
+              color: isMe ? colors.tintContainer : null,
               borderRadius: BorderRadius.circular(4),
+              border: selected
+                  ? Border.all(color: colors.tint, width: 2)
+                  : null,
             )
           : null,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (selecting) _SelectionMark(selected: selected, size: 16),
           // Uma linha por pessoa: a equipe cabe na célula estreita da grade,
           // que uma lista separada por vírgula truncaria já na segunda.
           for (final name in people.team)
@@ -657,10 +923,18 @@ class _AssignmentCell extends StatelessWidget {
     // vão entre as linhas de nome.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _editAssignment(context, assignment!),
+      onTap: selecting
+          ? () => selection!.onToggle(a.id)
+          : () => _editAssignment(context, a),
+      onLongPress: selecting || selection?.onStart == null
+          ? null
+          : () => selection!.onStart!(a.id),
       child: Semantics(
         button: true,
-        label: '${l.action_edit}: ${people.team.join(', ')}',
+        selected: selecting ? selected : null,
+        label: selecting
+            ? people.team.join(', ')
+            : '${l.action_edit}: ${people.team.join(', ')}',
         child: cell,
       ),
     );
@@ -794,6 +1068,9 @@ class _AssignmentListTile extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final colors = context.colors;
     final people = _peopleOf(assignment, profileNames, l);
+    final selection = _SelectionScope.maybeOf(context);
+    final selecting = canEdit && (selection?.active ?? false);
+    final selected = selecting && selection!.selected.contains(assignment.id);
 
     // Tarefa e responsável geral dividem o subtítulo — as duas são contexto
     // sobre a mesma escala, e duas linhas empurrariam a célula para fora do
@@ -803,16 +1080,19 @@ class _AssignmentListTile extends StatelessWidget {
       if (people.lead != null) '${l.scales_lead_badge}: ${people.lead}',
     ].join(' · ');
 
-    return CupertinoListTile(
+    final tile = CupertinoListTile(
       backgroundColor: isMe ? colors.tintContainer : colors.surface,
-      leading: Icon(
-        // Um ícone de grupo quando a escala é de mais de uma pessoa: dá para
-        // ver que é equipe antes de ler os nomes.
-        people.team.length > 1
-            ? CupertinoIcons.person_2
-            : CupertinoIcons.person,
-        color: isMe ? colors.onTintContainer : colors.secondaryLabel,
-      ),
+      // Na seleção, a marca toma o lugar do ícone, como no Mail do iOS.
+      leading: selecting
+          ? _SelectionMark(selected: selected)
+          : Icon(
+              // Um ícone de grupo quando a escala é de mais de uma pessoa: dá
+              // para ver que é equipe antes de ler os nomes.
+              people.team.length > 1
+                  ? CupertinoIcons.person_2
+                  : CupertinoIcons.person,
+              color: isMe ? colors.onTintContainer : colors.secondaryLabel,
+            ),
       title: Text(
         people.team.join(', '),
         style: AppTypography.body.copyWith(
@@ -833,7 +1113,7 @@ class _AssignmentListTile extends StatelessWidget {
       // O chevron entra ao lado da cápsula, e não no lugar dela: é o que diz
       // que a célula abre algo. Só para quem pode editar — chevron em célula
       // que não faz nada é pior que célula sem chevron.
-      trailing: (isMe || canEdit)
+      trailing: (isMe || (canEdit && !selecting))
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -851,7 +1131,7 @@ class _AssignmentListTile extends StatelessWidget {
                           AppTypography.caption.copyWith(color: colors.label),
                     ),
                   ),
-                if (canEdit) ...[
+                if (canEdit && !selecting) ...[
                   const SizedBox(width: 6),
                   Icon(
                     CupertinoIcons.chevron_right,
@@ -862,7 +1142,24 @@ class _AssignmentListTile extends StatelessWidget {
               ],
             )
           : null,
-      onTap: canEdit ? () => _editAssignment(context, assignment) : null,
+      onTap: !canEdit
+          ? null
+          : selecting
+              ? () => selection!.onToggle(assignment.id)
+              : () => _editAssignment(context, assignment),
+    );
+
+    final onStart = selection?.onStart;
+    if (!canEdit || selecting || onStart == null) {
+      return selecting
+          ? Semantics(selected: selected, child: tile)
+          : tile;
+    }
+    // Atalho para a seleção: o toque longo entra nela já com esta linha
+    // marcada. O toque curto continua com o `CupertinoListTile`.
+    return GestureDetector(
+      onLongPress: () => onStart(assignment.id),
+      child: tile,
     );
   }
 }
@@ -872,10 +1169,17 @@ class _AssignmentListTile extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _AdhocView extends ConsumerWidget {
-  const _AdhocView({required this.scaleType, required this.canEdit});
+  const _AdhocView({
+    required this.scaleType,
+    required this.canEdit,
+    this.onSelect,
+  });
 
   final ScaleTypeRow scaleType;
   final bool canEdit;
+
+  /// Nulo para quem não pode editar, e durante a própria seleção.
+  final void Function([String? firstId])? onSelect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -916,6 +1220,14 @@ class _AdhocView extends ConsumerWidget {
             const SyncRefreshControl(),
             SliverList.list(
               children: [
+                if (onSelect != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                      child: _SelectButton(onPressed: () => onSelect!()),
+                    ),
+                  ),
                 for (final a in upcoming.take(10))
                   _AssignmentListTile(
                     assignment: a,

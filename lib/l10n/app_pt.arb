@@ -404,6 +404,21 @@
   "@scales_copy_skipped": {
     "placeholders": { "n": { "type": "int" } }
   },
+  "scales_select": "Selecionar",
+  "scales_select_hint": "Toque nas atribuições para selecionar",
+  "scales_selected_count": "{n, plural, =0{Nenhuma selecionada} =1{1 selecionada} other{{n} selecionadas}}",
+  "@scales_selected_count": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "scales_delete_selected_title": "{n, plural, =1{Excluir 1 atribuição?} other{Excluir {n} atribuições?}}",
+  "@scales_delete_selected_title": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "scales_delete_selected_message": "Elas saem da escala para todo mundo.",
+  "scales_deleted_count": "{n, plural, =0{Nenhuma atribuição excluída.} =1{1 atribuição excluída.} other{{n} atribuições excluídas.}}",
+  "@scales_deleted_count": {
+    "placeholders": { "n": { "type": "int" } }
+  },
   "scales_assignee_unknown": "A definir",
   "scales_lead_badge": "responsável",
   "scales_slot_label": "Área",

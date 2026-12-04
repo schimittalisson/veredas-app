@@ -226,4 +226,44 @@ void main() {
     expect(result, (copied: 0, skipped: 0));
     expect(await db.select(db.outboxEntries).get(), isEmpty);
   });
+
+  // Seleção múltipla na tela Escalas: a outra metade do pedido da cópia —
+  // copiar traz a semana inteira, e o que não se repete sai em lote.
+  group('excluir em lote', () {
+    test('cada atribuição vira um soft delete na outbox', () async {
+      await seed(id: 'a', startsOn: monday, memberIds: ['u1']);
+      await seed(id: 'b', startsOn: monday, memberIds: ['u1']);
+      await seed(id: 'c', startsOn: monday, memberIds: ['u1']);
+
+      final n = await repo.deleteAssignments(['a', 'c']);
+
+      expect(n, 2);
+      final left = await db.select(db.scaleAssignmentRows).get();
+      expect(left.map((r) => r.id), ['b']);
+      final entries = await db.select(db.outboxEntries).get();
+      expect(entries.map((e) => e.rowId), unorderedEquals(['a', 'c']));
+      // A mesma exclusão da tela de edição: update de deleted_at, que é o
+      // que a policy de quem cuida da escala permite.
+      for (final e in entries) {
+        expect(e.op, 'delete');
+      }
+    });
+
+    test('id que o sync já tirou do cache é ignorado', () async {
+      await seed(id: 'a', startsOn: monday, memberIds: ['u1']);
+
+      final n = await repo.deleteAssignments(['a', 'sumiu']);
+
+      expect(n, 1);
+      final entries = await db.select(db.outboxEntries).get();
+      expect(entries.map((e) => e.rowId), ['a']);
+    });
+
+    test('seleção vazia não toca em nada', () async {
+      await seed(id: 'a', startsOn: monday, memberIds: ['u1']);
+
+      expect(await repo.deleteAssignments(const []), 0);
+      expect(await db.select(db.outboxEntries).get(), isEmpty);
+    });
+  });
 }

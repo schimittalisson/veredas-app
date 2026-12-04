@@ -551,7 +551,7 @@ Atualize esta seção ao concluir cada fase.
       atribuição já montada, com exclusão dentro dele. Atribuição em equipe +
       responsável geral e escala de Almoço (ver decisões no fim deste
       arquivo). "Copiar da semana anterior" implementado (ver decisões no
-      fim). TODO: seleção múltipla com exclusão em lote.
+      fim). Seleção múltipla com exclusão em lote (ver decisões no fim).
 - [x] Fase 8 — Mural de Oração — feed com busca por título (debounce 400ms),
       composer inline, PrayerCard (avatar, timeago, "estou orando" toggle
       otimista, badge "Respondido", popup Editar/Excluir/Marcar respondido),
@@ -2002,3 +2002,38 @@ excluir um item, e qualquer mudança nas redes sociais, só pelo SQL Editor.
     `test/ui/base_data_screen_test.dart` (8: listas, rede oculta, adicionar
     some com as sete redes, editores, normalização do link) e 14 asserções no
     harness (§21).
+
+#### Seleção múltipla com exclusão em lote nas Escalas (pós-Fase 10)
+
+Era o TODO da Fase 7. Com a cópia da semana anterior, a semana chega inteira
+e às vezes só metade se repete; tirar o resto era abrir e excluir uma
+atribuição por vez.
+
+1. **"Selecionar" na linha do resumo** ("Você está escalado N×"), à direita,
+   só para quem pode editar a escala; na escala pontual, no topo da lista. O
+   **toque longo** numa atribuição (célula da grade ou linha da lista) entra
+   na seleção já com ela marcada. Na seleção, o toque marca e desmarca em vez
+   de abrir o editor.
+2. **A barra de seleção toma o lugar do navegador de semana** (Cancelar,
+   contagem, Excluir). Trocar de semana com itens marcados deixaria marcado o
+   que a pessoa não está vendo, e o Excluir apagaria às cegas. O "voltar" do
+   sistema sai da seleção antes de sair da tela (`PopScope`).
+3. **Sem "Selecionar tudo"**, de propósito. A grade só desenha as áreas que
+   estão em `scale_types.slots`; uma atribuição de área removida do tipo
+   fica no período sem aparecer, e "tudo" a apagaria sem a pessoa ter visto.
+   Para trocar a semana inteira já existe o substituir da cópia.
+4. **O estado mora na aba** (`_ScaleTabViewState`) e desce por um
+   `InheritedWidget` (`_SelectionScope`) até a célula e a linha, em vez de
+   atravessar os construtores da grade, da lista, da escala pontual e de
+   "Anteriores". O conjunto marcado é sempre um `Set` novo a cada mudança,
+   porque o scope compara por identidade.
+5. **`ScalesRepository.deleteAssignments`** chama a mesma `deleteAssignment`
+   da tela de edição (soft delete pela outbox, a permissão de quem cuida da
+   escala), tudo numa `transaction`: as do `OutboxHelper` viram savepoints, e
+   uma falha não deixa metade da seleção apagada. Um 403 no servidor reverte
+   só a linha recusada. Ids que o sync já tirou do cache são ignorados — uma
+   entrada na outbox para linha inexistente voltaria como 0 linhas.
+6. Sem migration nem mudança no servidor.
+7. Coberto por `test/sync/scale_copy_test.dart` (3 testes do lote) e 4 testes
+   novos em `test/ui/scale_tab_view_test.dart` (marcar e excluir, cancelar,
+   toque longo na grade, quem não pode editar não seleciona).

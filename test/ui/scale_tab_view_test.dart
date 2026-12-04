@@ -365,4 +365,143 @@ void main() {
       await unmount(tester);
     });
   });
+
+  // "Copiando escalas, pode ser que metade se repita e metade não": a cópia
+  // traz a semana inteira, e a seleção tira o que sobrou de uma vez.
+  group('seleção múltipla', () {
+    Future<void> seedOn(
+      String id,
+      List<String> memberIds, {
+      int day = 0,
+      String scaleTypeId = 'st-almoco',
+      String? slot,
+    }) {
+      final m = thisMonday();
+      return syncEntityByName('scale_assignments')!.upsert(db, {
+        'id': id,
+        'scale_type_id': scaleTypeId,
+        'starts_on': DateTime(m.year, m.month, m.day + day).toIso8601String(),
+        'ends_on': null,
+        'slot': slot,
+        'task': null,
+        'assignee_id': null,
+        'assignee_name': null,
+        'member_ids': memberIds,
+        'member_names': const <String>[],
+        'notes': null,
+        'created_by': null,
+        'updated_at': DateTime.utc(2026, 9, 1).toIso8601String(),
+      });
+    }
+
+    Future<void> tapAndPump(WidgetTester tester, Finder f) async {
+      await tester.tap(f);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    testWidgets('marca duas, confirma e só a terceira fica', (tester) async {
+      await seedOn('a', ['u1']);
+      await seedOn('b', ['u2'], day: 1);
+      await seedOn('c', ['u9'], day: 2);
+
+      await pumpTab(tester, canEdit: true);
+      await tapAndPump(tester, find.text('Selecionar'));
+
+      // O navegador de semana sai: trocar de semana com itens marcados
+      // deixaria marcado o que a pessoa não está vendo.
+      expect(find.text('Hoje'), findsNothing);
+      expect(find.text('Toque nas atribuições para selecionar'), findsOneWidget);
+
+      await tapAndPump(tester, find.text('Ana'));
+      await tapAndPump(tester, find.text('Bia'));
+      // Na seleção o toque marca; não abre o editor.
+      expect(openedUri, isNull);
+      expect(find.text('2 selecionadas'), findsOneWidget);
+
+      await tapAndPump(tester, find.text('Excluir'));
+      expect(find.text('Excluir 2 atribuições?'), findsOneWidget);
+      // O botão do diálogo, não o da barra.
+      await tapAndPump(
+        tester,
+        find.descendant(
+          of: find.byType(CupertinoAlertDialog),
+          matching: find.text('Excluir'),
+        ),
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.text('Ana'), findsNothing);
+      expect(find.text('Bia'), findsNothing);
+      expect(find.text('Gabriel'), findsOneWidget);
+      expect(find.text('2 atribuições excluídas.'), findsOneWidget);
+      // De volta ao navegador de semana.
+      expect(find.text('Hoje'), findsOneWidget);
+
+      final entries = await db.select(db.outboxEntries).get();
+      expect(entries.map((e) => e.rowId), unorderedEquals(['a', 'b']));
+
+      // O toast sai em 3 s; sem esperar, o timer dele fica pendente.
+      await tester.pump(const Duration(seconds: 4));
+      await unmount(tester);
+    });
+
+    testWidgets('desmarcar e cancelar não exclui nada', (tester) async {
+      await seedOn('a', ['u1']);
+      await seedOn('b', ['u2'], day: 1);
+
+      await pumpTab(tester, canEdit: true);
+      await tapAndPump(tester, find.text('Selecionar'));
+      await tapAndPump(tester, find.text('Ana'));
+      await tapAndPump(tester, find.text('Ana'));
+      expect(find.text('Toque nas atribuições para selecionar'), findsOneWidget);
+
+      await tapAndPump(tester, find.text('Bia'));
+      await tapAndPump(tester, find.text('Cancelar'));
+
+      expect(find.text('Hoje'), findsOneWidget);
+      expect(find.text('Ana'), findsOneWidget);
+      expect(find.text('Bia'), findsOneWidget);
+      expect(await db.select(db.outboxEntries).get(), isEmpty);
+
+      await unmount(tester);
+    });
+
+    testWidgets('na grade, o toque longo entra na seleção com a célula',
+        (tester) async {
+      await seedOn(
+        'a',
+        ['u2'],
+        scaleTypeId: 'st-lixo',
+        slot: 'Recolher',
+      );
+
+      await pumpTab(tester, canEdit: true, scaleType: choreType());
+      await tester.longPress(find.text('Bia'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('1 selecionada'), findsOneWidget);
+      expect(openedUri, isNull);
+
+      await unmount(tester);
+    });
+
+    testWidgets('quem não pode editar não seleciona', (tester) async {
+      await seedOn('a', ['u2']);
+
+      await pumpTab(tester);
+      expect(find.text('Selecionar'), findsNothing);
+
+      await tester.longPress(find.text('Bia'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Hoje'), findsOneWidget);
+      expect(find.textContaining('selecionada'), findsNothing);
+
+      await unmount(tester);
+    });
+  });
 }
