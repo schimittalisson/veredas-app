@@ -61,11 +61,9 @@ class _PrayerDetailScreenState extends ConsumerState<PrayerDetailScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final colors = context.colors;
-    final post = ref
-        .watch(visibleFeedProvider)
-        .where((p) => p.id == widget.postId)
-        .firstOrNull;
-    final loading = ref.watch(prayerFeedProvider).isLoading;
+    final postValue = ref.watch(visiblePostProvider(widget.postId));
+    final post = postValue.value;
+    final loading = postValue.isLoading;
     final comments = ref.watch(visibleCommentsProvider(widget.postId));
 
     ref.listen(visibleCommentsProvider(widget.postId), (prev, next) {

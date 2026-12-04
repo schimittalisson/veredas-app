@@ -7,15 +7,13 @@ import 'package:veredas/providers/moderation_providers.dart';
 
 /// Providers do Mural de Oração — streams do drift sobre o cache local.
 
-/// Feed completo (posts mais recentes primeiro).
-final prayerFeedProvider = StreamProvider<List<PrayerFeedRow>>((ref) {
-  return ref.watch(prayerDaoProvider).watchFeed();
-});
+/// Tamanho da página do mural: quantas orações entram a cada rolagem.
+const prayerFeedPageSize = 20;
 
-/// Feed filtrado por texto de busca (no título).
+/// Texto da busca do mural (no título).
 ///
-/// O filtro é feito no provider (não no DAO) porque é específico da UI e
-/// muda a cada caractere digitado. Com texto vazio, devolve o feed completo.
+/// Mudar a busca volta o mural à primeira página (ver
+/// [PrayerFeedLimitNotifier]).
 final prayerSearchProvider =
     NotifierProvider<PrayerSearchNotifier, String>(PrayerSearchNotifier.new);
 
@@ -28,7 +26,47 @@ class PrayerSearchNotifier extends Notifier<String> {
   void clear() => state = '';
 }
 
-/// Feed sem o que a pessoa bloqueou ou denunciou.
+/// Quantas orações o mural pede ao cache agora: uma página a mais a cada vez
+/// que a pessoa chega ao fim da lista.
+///
+/// Observa a busca para voltar a [prayerFeedPageSize] quando ela muda: uma
+/// busca nova começa do topo, e manter as 200 da rolagem anterior faria a
+/// consulta trazer de uma vez o que a paginação existe para evitar.
+final prayerFeedLimitProvider =
+    NotifierProvider<PrayerFeedLimitNotifier, int>(PrayerFeedLimitNotifier.new);
+
+class PrayerFeedLimitNotifier extends Notifier<int> {
+  @override
+  int build() {
+    ref.watch(prayerSearchProvider);
+    return prayerFeedPageSize;
+  }
+
+  /// Pede a próxima página, se [shown] orações já preenchem a atual.
+  ///
+  /// O rodapé da lista chama isto a cada vez que é desenhado, inclusive
+  /// enquanto a página seguinte ainda está sendo lida — e nessa hora ainda
+  /// mostra as [shown] antigas. A comparação torna a chamada repetida
+  /// inofensiva: só avança quem já viu a página inteira.
+  void loadMoreAfter(int shown) {
+    if (shown >= state) state = state + prayerFeedPageSize;
+  }
+}
+
+/// Uma página do mural, e se há mais depois dela.
+typedef PrayerFeedPage = ({List<PrayerFeedRow> posts, bool hasMore});
+
+/// O mural que a pessoa vê: as orações mais recentes, até o limite atual,
+/// sem o que ela bloqueou ou denunciou e filtradas pela busca.
+///
+/// **Paginado no aparelho, não no servidor** (decisão do solicitante). O sync
+/// continua trazendo o mural inteiro para o cache, e é isso que mantém o app
+/// funcionando sem sinal e a busca alcançando todas as orações, não só as
+/// carregadas: a busca é uma consulta sobre o cache inteiro, e o `LIMIT` vem
+/// depois dela (ver `PrayerDao.watchFeedPage`).
+///
+/// Pede uma oração a mais que o limite para saber se há outra página sem
+/// precisar de uma contagem à parte.
 ///
 /// O servidor já tira os posts de quem foi bloqueado (a view `prayer_feed`
 /// filtra por `user_blocks`), mas isso só chega no próximo pull. O filtro aqui
@@ -39,25 +77,58 @@ class PrayerSearchNotifier extends Notifier<String> {
 ///
 /// O próprio post nunca é filtrado: o app não oferece bloquear nem denunciar
 /// a si mesmo, e o RLS recusaria.
-final visibleFeedProvider = Provider<List<PrayerFeedRow>>((ref) {
-  final feed = ref.watch(prayerFeedProvider).value ?? const [];
+final prayerFeedProvider = StreamProvider<PrayerFeedPage>((ref) {
+  final limit = ref.watch(prayerFeedLimitProvider);
+  final query = ref.watch(prayerSearchProvider).trim();
   final blocked = ref.watch(blockedUserIdsProvider).value ?? const {};
   final reported = ref.watch(reportedPostIdsProvider).value ?? const {};
-  if (blocked.isEmpty && reported.isEmpty) return feed;
-  return feed
-      .where((p) => !blocked.contains(p.authorId) && !reported.contains(p.id))
-      .toList();
+  return ref
+      .watch(prayerDaoProvider)
+      .watchFeedPage(
+        limit: limit + 1,
+        query: query,
+        hiddenAuthorIds: blocked,
+        hiddenPostIds: reported,
+      )
+      .map(
+        (rows) => (
+          posts: rows.length > limit ? rows.sublist(0, limit) : rows,
+          hasMore: rows.length > limit,
+        ),
+      );
 });
 
-/// Feed filtrado pela busca atual. Se a busca está vazia, devolve o feed
-/// visível inteiro.
-final filteredFeedProvider = Provider<List<PrayerFeedRow>>((ref) {
-  final feed = ref.watch(visibleFeedProvider);
-  final query = ref.watch(prayerSearchProvider).trim().toLowerCase();
-  if (query.isEmpty) return feed;
-  return feed
-      .where((p) => p.title.toLowerCase().contains(query))
-      .toList();
+/// As orações da página atual do mural.
+///
+/// Enquanto a página seguinte é lida, continua com as anteriores (o
+/// `AsyncValue` do Riverpod guarda o valor de antes ao recarregar): a lista
+/// não pisca ao rolar.
+final visibleFeedProvider = Provider<List<PrayerFeedRow>>((ref) {
+  return ref.watch(prayerFeedProvider).value?.posts ?? const [];
+});
+
+/// Uma oração, se a pessoa pode vê-la — para a tela de detalhe.
+///
+/// Lê do cache pelo id, e não da página do mural: a oração aberta pode ter
+/// vindo de uma busca ou de bem abaixo da página atual. Os mesmos filtros de
+/// bloqueio e denúncia do mural valem aqui, para que denunciar dentro do
+/// detalhe esvazie a tela como antes.
+final visiblePostProvider =
+    Provider.family<AsyncValue<PrayerFeedRow?>, String>((ref, id) {
+  final blocked = ref.watch(blockedUserIdsProvider).value ?? const {};
+  final reported = ref.watch(reportedPostIdsProvider).value ?? const {};
+  return ref.watch(_postProvider(id)).whenData(
+        (post) => post == null ||
+                blocked.contains(post.authorId) ||
+                reported.contains(post.id)
+            ? null
+            : post,
+      );
+});
+
+final _postProvider =
+    StreamProvider.family<PrayerFeedRow?, String>((ref, id) {
+  return ref.watch(prayerDaoProvider).watchPost(id);
 });
 
 /// Comentários de um post, com o nome do autor.
@@ -93,19 +164,16 @@ final visibleCommentsProvider =
 /// view só muda no próximo pull (um comentário feito sem sinal não apareceria
 /// na conta) e inclui os comentários de quem a pessoa bloqueou, que ela não vê.
 final commentCountsProvider = Provider<Map<String, int>>((ref) {
-  final all = ref.watch(_allCommentsProvider).value ?? const [];
-  final blocked = ref.watch(blockedUserIdsProvider).value ?? const {};
-  final reported = ref.watch(reportedCommentIdsProvider).value ?? const {};
-  final counts = <String, int>{};
-  for (final c in all) {
-    if (blocked.contains(c.authorId) || reported.contains(c.id)) continue;
-    counts[c.postId] = (counts[c.postId] ?? 0) + 1;
-  }
-  return counts;
+  return ref.watch(_commentCountsProvider).value ?? const {};
 });
 
-final _allCommentsProvider = StreamProvider<List<PrayerCommentRow>>((ref) {
-  return ref.watch(prayerDaoProvider).watchAllComments();
+final _commentCountsProvider = StreamProvider<Map<String, int>>((ref) {
+  final blocked = ref.watch(blockedUserIdsProvider).value ?? const {};
+  final reported = ref.watch(reportedCommentIdsProvider).value ?? const {};
+  return ref.watch(prayerDaoProvider).watchCommentCounts(
+        hiddenAuthorIds: blocked,
+        hiddenCommentIds: reported,
+      );
 });
 
 /// Estado de "estou orando" em processo (para desabilitar o botão durante

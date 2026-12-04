@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:drift/extensions/native.dart';
 
 import 'package:veredas/data/local/app_database.dart';
 
@@ -13,11 +14,55 @@ class PrayerDao {
 
   // --- Prayer feed (view agregada) -----------------------------------------
 
-  /// Feed completo, posts mais recentes primeiro.
-  Stream<List<PrayerFeedRow>> watchFeed() {
-    return (db.select(db.prayerFeedRows)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .watch();
+  /// As [limit] orações mais recentes que a pessoa vê, já filtradas.
+  ///
+  /// O mural cresce sem parar, e a tela pede uma página por vez (ver
+  /// `prayerFeedProvider`). Por isso o filtro de bloqueio, de denúncia e de
+  /// busca roda aqui, **antes** do `LIMIT`, e não no provider: filtrar depois
+  /// de cortar entregaria páginas com menos de [limit] itens, e a busca só
+  /// acharia o que já estivesse carregado na tela. Aqui ela percorre o cache
+  /// inteiro.
+  ///
+  /// A busca usa `containsCase`, e não o `contains` do drift: aquele vira
+  /// `LIKE`, que no SQLite só ignora maiúsculas nas letras sem acento
+  /// ("áfrica" não acharia "África"). O `containsCase` roda o `toLowerCase`
+  /// do Dart dentro da consulta — o drift registra a função em todo
+  /// `NativeDatabase`.
+  ///
+  /// Desempate por `id` porque duas orações podem ter o mesmo `createdAt`, e
+  /// sem uma ordem total a fronteira entre uma página e a seguinte mudaria a
+  /// cada consulta.
+  Stream<List<PrayerFeedRow>> watchFeedPage({
+    required int limit,
+    String query = '',
+    Set<String> hiddenAuthorIds = const {},
+    Set<String> hiddenPostIds = const {},
+  }) {
+    final select = db.select(db.prayerFeedRows);
+    if (query.isNotEmpty) {
+      select.where((t) => t.title.containsCase(query));
+    }
+    if (hiddenAuthorIds.isNotEmpty) {
+      select.where((t) => t.authorId.isNotIn(hiddenAuthorIds));
+    }
+    if (hiddenPostIds.isNotEmpty) {
+      select.where((t) => t.id.isNotIn(hiddenPostIds));
+    }
+    select
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.createdAt),
+        (t) => OrderingTerm.desc(t.id),
+      ])
+      ..limit(limit);
+    return select.watch();
+  }
+
+  /// Uma oração do cache, para a tela de detalhe — que não pode depender de
+  /// a oração estar na página carregada do mural (pode ter vindo de uma
+  /// busca, ou de bem lá embaixo).
+  Stream<PrayerFeedRow?> watchPost(String id) {
+    return (db.select(db.prayerFeedRows)..where((t) => t.id.equals(id)))
+        .watchSingleOrNull();
   }
 
   Future<PrayerFeedRow?> getPost(String id) {
@@ -85,9 +130,31 @@ class PrayerDao {
         );
   }
 
-  /// Todos os comentários do cache, para a contagem por post no feed.
-  Stream<List<PrayerCommentRow>> watchAllComments() {
-    return db.select(db.prayerCommentRows).watch();
+  /// Quantos comentários cada oração tem, sem os escondidos.
+  ///
+  /// Contado no SQLite, e não trazendo todos os comentários para o Dart: o
+  /// mural pagina para não carregar tudo, e a contagem não pode desfazer
+  /// isso lendo o texto de todos os comentários a cada mudança.
+  Stream<Map<String, int>> watchCommentCounts({
+    Set<String> hiddenAuthorIds = const {},
+    Set<String> hiddenCommentIds = const {},
+  }) {
+    final t = db.prayerCommentRows;
+    final count = t.id.count();
+    final query = db.selectOnly(t)
+      ..addColumns([t.postId, count])
+      ..groupBy([t.postId]);
+    if (hiddenAuthorIds.isNotEmpty) {
+      query.where(t.authorId.isNotIn(hiddenAuthorIds));
+    }
+    if (hiddenCommentIds.isNotEmpty) {
+      query.where(t.id.isNotIn(hiddenCommentIds));
+    }
+    return query.watch().map(
+          (rows) => {
+            for (final r in rows) r.read(t.postId)!: r.read(count)!,
+          },
+        );
   }
 
   Future<PrayerCommentRow?> getComment(String id) {

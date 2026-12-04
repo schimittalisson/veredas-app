@@ -12,7 +12,7 @@ import '../helpers/widget_test_helpers.dart';
 
 // Denunciar e bloquear pelo menu do cartão do mural (App Store, 1.2).
 //
-// Os testes passam pelo filtro real do feed (`filteredFeedProvider`): é ele
+// Os testes passam pelo filtro real do feed (`visibleFeedProvider`): é ele
 // que tira o cartão da tela, e o que a pessoa vê é o post sumir e o aviso
 // aparecer. O cartão captura overlay e repositório antes do `await` porque a
 // ordem entre a volta da escrita e a emissão do stream do drift não é
@@ -73,7 +73,7 @@ void main() {
         child: CupertinoPageScaffold(
           child: Consumer(
             builder: (context, ref, _) {
-              final feed = ref.watch(filteredFeedProvider);
+              final feed = ref.watch(visibleFeedProvider);
               return ListView(
                 children: [for (final p in feed) PrayerCard(post: p)],
               );

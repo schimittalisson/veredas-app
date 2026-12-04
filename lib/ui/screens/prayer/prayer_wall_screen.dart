@@ -61,7 +61,9 @@ class _PrayerWallScreenState extends ConsumerState<PrayerWallScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final colors = context.colors;
-    final feed = ref.watch(filteredFeedProvider);
+    final page = ref.watch(prayerFeedProvider).value;
+    final feed = page?.posts ?? const <PrayerFeedRow>[];
+    final hasMore = page?.hasMore ?? false;
     final searchQuery = ref.watch(prayerSearchProvider);
 
     return CupertinoPageScaffold(
@@ -116,36 +118,76 @@ class _PrayerWallScreenState extends ConsumerState<PrayerWallScreen> {
             Container(height: 0.5, color: colors.separator),
             // Feed.
             Expanded(
-              child: feed.isEmpty
-                  // O estado vazio também arrasta para atualizar: é
-                  // exatamente quando o usuário quer buscar novidade (uma
-                  // oração criada em outro aparelho, por exemplo).
-                  ? RefreshableBox(
-                      child: searchQuery.isNotEmpty
-                          ? EmptyState(
-                              title: l.prayer_no_results(searchQuery),
-                              icon: CupertinoIcons.search,
-                            )
-                          : EmptyState(
-                              title: l.prayer_no_posts,
-                              icon: CupertinoIcons.heart,
+              // Antes da primeira leitura do cache, `feed` também é vazio:
+              // sem esta distinção, o mural abria dizendo "nenhuma oração"
+              // por um instante, mesmo com orações guardadas.
+              child: page == null
+                  ? const Center(child: CupertinoActivityIndicator())
+                  : feed.isEmpty
+                      // O estado vazio também arrasta para atualizar: é
+                      // exatamente quando o usuário quer buscar novidade (uma
+                      // oração criada em outro aparelho, por exemplo).
+                      ? RefreshableBox(
+                          child: searchQuery.isNotEmpty
+                              ? EmptyState(
+                                  title: l.prayer_no_results(searchQuery),
+                                  icon: CupertinoIcons.search,
+                                )
+                              : EmptyState(
+                                  title: l.prayer_no_posts,
+                                  icon: CupertinoIcons.heart,
+                                ),
+                        )
+                      : CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            const SyncRefreshControl(),
+                            // O rodapé é o último item da própria lista, e não
+                            // um SliverToBoxAdapter: o filho de um adapter é
+                            // montado junto com a tela, onde quer que esteja, e
+                            // pediria todas as páginas em sequência. Aqui ele só
+                            // é montado quando a rolagem chega perto do fim.
+                            SliverList.builder(
+                              itemCount: feed.length + (hasMore ? 1 : 0),
+                              itemBuilder: (context, i) => i < feed.length
+                                  ? PrayerCard(post: feed[i])
+                                  : _LoadMoreFooter(shown: feed.length),
                             ),
-                    )
-                  : CustomScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: [
-                        const SyncRefreshControl(),
-                        SliverList.builder(
-                          itemCount: feed.length,
-                          itemBuilder: (context, i) =>
-                              PrayerCard(post: feed[i]),
+                          ],
                         ),
-                      ],
-                    ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Fim da lista enquanto há mais orações: pede a próxima página ao aparecer.
+///
+/// É o último item de um `SliverList.builder`, que só monta o que está perto
+/// da área visível: o rodapé aparece quando a rolagem chega à área de
+/// pré-carga, e a página seguinte já está pedida antes de a pessoa ver o fim. Se a página
+/// inteira cabe na tela, ele aparece de cara e pede a seguinte — que é o
+/// certo: tela com espaço sobrando e oração por mostrar.
+///
+/// O pedido sai depois do quadro porque mudar um provider durante o build é
+/// erro no Riverpod. Ser chamado de novo enquanto a página carrega não faz
+/// nada — ver `PrayerFeedLimitNotifier.loadMoreAfter`.
+class _LoadMoreFooter extends ConsumerWidget {
+  const _LoadMoreFooter({required this.shown});
+
+  final int shown;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      ref.read(prayerFeedLimitProvider.notifier).loadMoreAfter(shown);
+    });
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 20),
+      child: Center(child: CupertinoActivityIndicator()),
     );
   }
 }

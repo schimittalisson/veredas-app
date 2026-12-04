@@ -558,7 +558,7 @@ Atualize esta seção ao concluir cada fase.
       texto expansível (3 linhas + ver mais). FAB nova oração. Editor
       implementado (`prayer_editor_screen.dart`). Detalhe da oração com
       comentários (`/oracao/detalhe?id=`, `prayer_detail_screen.dart`).
-      TODO: paginação.
+      Paginação de 20 em 20 no aparelho (ver decisões no fim).
 - [x] Fase 9 — Administração — AdminScreen (menu), MembrosScreen (lista com
       busca, pendentes no topo, popup Aprovar/Revogar/Promover/Rebaixar/
       Remover, proteção auto-rebaixamento), ConvitesScreen (lista + FAB criar
@@ -2037,3 +2037,55 @@ atribuição por vez.
 7. Coberto por `test/sync/scale_copy_test.dart` (3 testes do lote) e 4 testes
    novos em `test/ui/scale_tab_view_test.dart` (marcar e excluir, cancelar,
    toque longo na grade, quem não pode editar não seleciona).
+
+#### Paginação do mural de oração (pós-Fase 10)
+
+Era o TODO da Fase 8. O mural só cresce, e a tela pedia ao cache todas as
+orações de uma vez, a cada mudança na tabela.
+
+1. **Paginado no aparelho, não no servidor** (decisão do solicitante). O
+   sync continua baixando o mural inteiro (`fullReplace`), e a tela pede ao
+   drift 20 orações por vez (`prayerFeedPageSize`). Paginar no servidor
+   reduziria o download, mas as orações antigas e a busca deixariam de
+   funcionar sem sinal, e uma oração antiga apagada ou editada ficaria
+   desatualizada no aparelho — a view não tem `deleted_at`, e é por isso que
+   ela é `fullReplace`. **O download do sync continua crescendo com o
+   mural**; se um dia pesar, o caminho é mexer na entidade `prayer_feed`, e
+   não na tela.
+2. **A busca alcança todas as orações**, não só as carregadas: ela é uma
+   condição da consulta (`PrayerDao.watchFeedPage`), e o `LIMIT` vem depois.
+   O mesmo vale para o filtro de bloqueio e de denúncia, que saiu do provider
+   para o SQL — filtrar depois do corte entregaria página com buraco.
+3. **`containsCase`, não `contains`.** O `contains` do drift vira `LIKE`, que
+   no SQLite só ignora maiúsculas de A a Z: "áfrica" não acharia "África". O
+   `containsCase` (`package:drift/extensions/native.dart`) roda o
+   `toLowerCase` do Dart dentro da consulta, igual à busca antiga em memória;
+   o drift registra a função em todo `NativeDatabase`. Há teste, confirmado
+   falhando com o `LIKE`. A busca continua só no título.
+4. **O rodapé que pede a próxima página é o último item do
+   `SliverList.builder`**, e não um `SliverToBoxAdapter`: o filho do adapter
+   é montado junto com a lista e pediria todas as páginas em sequência (o
+   teste pegou o limite em 60 em poucos quadros). `loadMoreAfter(shown)` só
+   avança quem já viu a página inteira, então o rodapé pode chamar a cada
+   quadro. Pede-se uma oração a mais que o limite para saber se há outra
+   página sem uma contagem à parte.
+5. **Trocar a busca volta à primeira página** (`PrayerFeedLimitNotifier`
+   observa `prayerSearchProvider`).
+6. **O detalhe da oração lê pelo id** (`visiblePostProvider`), não da página
+   do mural: a oração aberta pode ter vindo de uma busca ou de bem abaixo da
+   página atual. Os filtros de bloqueio e denúncia valem ali também.
+7. **A contagem de comentários virou `GROUP BY` no SQLite**
+   (`PrayerDao.watchCommentCounts`). Antes trazia o texto de todos os
+   comentários para o Dart a cada mudança, o que desfaria a paginação.
+8. **Enquanto o cache não responde, o mural mostra o indicador**, não o
+   estado vazio. A lista vazia do "ainda carregando" era lida como "nenhuma
+   oração", e o mural abria dizendo isso por um instante (visto no
+   emulador). Já acontecia antes da paginação.
+9. Sem migration nem mudança no servidor. Não há índice em `created_at` no
+   cache: com milhares de linhas, ordenar no SQLite é instantâneo, e um
+   índice custaria uma versão de schema.
+10. Coberto por `test/sync/prayer_feed_pagination_test.dart` (13 testes:
+    páginas, busca fora da página carregada, maiúsculas com acento, filtros
+    antes do corte, detalhe fora da página) e
+    `test/ui/prayer_wall_pagination_test.dart` (2, com a tela real: abre com
+    uma página só, e rolar chega à oração mais antiga).
