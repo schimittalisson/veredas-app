@@ -8,6 +8,8 @@ import 'package:veredas/data/remote/auth_service.dart';
 import 'package:veredas/providers/auth_providers.dart';
 import 'package:veredas/ui/screens/account/blocked_users_screen.dart';
 import 'package:veredas/ui/screens/admin/admin_screen.dart';
+import 'package:veredas/ui/screens/admin/base_data_screen.dart';
+import 'package:veredas/ui/screens/admin/base_info_editor_screen.dart';
 import 'package:veredas/ui/screens/admin/convites_screen.dart';
 import 'package:veredas/ui/screens/admin/denuncias_screen.dart';
 import 'package:veredas/ui/screens/admin/lavanderia_screen.dart';
@@ -16,6 +18,7 @@ import 'package:veredas/ui/screens/admin/membros_screen.dart';
 import 'package:veredas/ui/screens/admin/escalas_screen.dart';
 import 'package:veredas/ui/screens/admin/responsaveis_screen.dart';
 import 'package:veredas/ui/screens/admin/scale_type_editor_screen.dart';
+import 'package:veredas/ui/screens/admin/social_link_editor_screen.dart';
 import 'package:veredas/ui/screens/agenda/agenda_screen.dart';
 import 'package:veredas/ui/screens/agenda/event_detail_screen.dart';
 import 'package:veredas/ui/screens/agenda/event_editor_screen.dart';
@@ -66,6 +69,10 @@ class Routes {
   static const String adminEscalaNova = '/admin/escalas/nova';
   static const String adminEscalaEditar = '/admin/escalas/editar';
   static const String adminBase = '/admin/base';
+  static const String adminBaseInfoNovo = '/admin/base/info/novo';
+  static const String adminBaseInfoEditar = '/admin/base/info/editar';
+  static const String adminRedeNova = '/admin/base/rede/nova';
+  static const String adminRedeEditar = '/admin/base/rede/editar';
   static const String adminLavanderia = '/admin/lavanderia';
   static const String adminDenuncias = '/admin/denuncias';
 
@@ -248,7 +255,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: Routes.adminBase,
-        builder: (context, state) => const AdminScreen(), // TODO: BaseDataScreen
+        builder: (context, state) => const BaseDataScreen(),
+      ),
+      GoRoute(
+        path: Routes.adminBaseInfoNovo,
+        builder: (context, state) => const BaseInfoEditorScreen(),
+      ),
+      GoRoute(
+        path: Routes.adminBaseInfoEditar,
+        builder: (context, state) => BaseInfoEditorScreen(
+          baseInfoId: state.uri.queryParameters['id'],
+        ),
+      ),
+      GoRoute(
+        path: Routes.adminRedeNova,
+        builder: (context, state) => const SocialLinkEditorScreen(),
+      ),
+      GoRoute(
+        path: Routes.adminRedeEditar,
+        builder: (context, state) => SocialLinkEditorScreen(
+          socialLinkId: state.uri.queryParameters['id'],
+        ),
       ),
       // Editores — tela inteira, acima da NavigationBar.
       GoRoute(

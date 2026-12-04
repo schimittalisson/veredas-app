@@ -45,6 +45,11 @@ class HomeDao {
         .watch();
   }
 
+  Future<BaseInfoRow?> getBaseInfo(String id) {
+    return (db.select(db.baseInfoRows)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+  }
+
   Future<void> upsertBaseInfo(BaseInfoRow row) {
     return db.into(db.baseInfoRows).insertOnConflictUpdate(row);
   }
@@ -59,6 +64,15 @@ class HomeDao {
     return (db.select(db.socialLinkRows)
           ..orderBy([(t) => OrderingTerm.asc(t.ordering)]))
         .watch();
+  }
+
+  Future<List<SocialLinkRow>> getSocialLinks() {
+    return db.select(db.socialLinkRows).get();
+  }
+
+  Future<SocialLinkRow?> getSocialLink(String id) {
+    return (db.select(db.socialLinkRows)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
   }
 
   Future<void> upsertSocialLink(SocialLinkRow row) {

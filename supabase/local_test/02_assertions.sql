@@ -1319,6 +1319,76 @@ begin;
 rollback;
 
 \echo ''
+\echo '=========== 21. Dados da base pelo app (Administracao) ==========='
+-- A tela /admin/base escreve base_info e social_links pela outbox, como o
+-- app manda: insert/update/delete com RETURNING. A exclusao e DELETE FISICO
+-- (softDelete: false no SyncEntity): os indices unicos de `key` e `platform`
+-- valem tambem para linha com deleted_at, e excluir o Instagram para
+-- cadastrar de novo bateria neles.
+begin;
+  update public.profiles set role='admin', is_approved=true
+   where id = :'gerente';
+  select test.act_as(:'gerente');
+
+  select test.expect_allowed('admin cria item em dados da base',
+    $q$insert into public.base_info (id, key, label, value, ordering)
+       values ('a1a1a1a1-0000-0000-0000-000000000001','horario',
+               'Horario de culto','Quinta, 19h', 9)
+       returning id$q$);
+  select test.expect_rowcount('admin renomeia item (com returning)',
+    $q$update public.base_info set label='Culto', value='Quinta, 20h'
+        where key='horario' returning id$q$, 1);
+  select test.expect_rowcount('admin reordena item',
+    $q$update public.base_info set ordering=1
+        where key='horario' returning id$q$, 1);
+  select test.expect_rowcount('admin exclui item (DELETE fisico, com returning)',
+    $q$delete from public.base_info where key='horario' returning id$q$, 1);
+
+  select test.expect_rowcount('admin exclui rede social (DELETE fisico)',
+    $q$delete from public.social_links where platform='instagram'
+       returning id$q$, 1);
+  select test.expect_allowed('admin cadastra de novo a rede que excluiu',
+    $q$insert into public.social_links (platform, url, ordering, is_active)
+       values ('instagram','https://instagram.com/jocumveredas/', 1, true)
+       returning id$q$);
+  select test.expect_rowcount('admin oculta rede e apaga a descricao',
+    $q$update public.social_links set is_active=false, label=null
+        where platform='instagram' returning id$q$, 1);
+  reset role;
+  select test.expect_count('linha excluida nao fica para tras no banco',
+    $q$select count(*) from public.base_info where key='horario'$q$, 0);
+rollback;
+
+begin;
+  -- O motivo do DELETE fisico, provado: com soft delete a linha continua no
+  -- indice unico e o recadastro falha.
+  update public.social_links set deleted_at = now() where platform='youtube';
+  select test.expect_error_like('soft delete prenderia a plataforma no indice',
+    $q$insert into public.social_links (platform, url, ordering)
+       values ('youtube','https://youtube.com/@outro', 9)$q$,
+    '%duplicate key%');
+rollback;
+
+begin;
+  select test.act_as(:'comum');
+  select test.expect_rowcount('obreiro NAO exclui rede social (0 linhas)',
+    $q$delete from public.social_links where platform='instagram'
+       returning id$q$, 0);
+  select test.expect_denied('obreiro NAO cria rede social',
+    $q$insert into public.social_links (platform, url, ordering)
+       values ('tiktok','https://tiktok.com/@x', 9)$q$);
+  select test.expect_rowcount('obreiro NAO oculta rede social',
+    $q$update public.social_links set is_active=false
+        where platform='instagram' returning id$q$, 0);
+rollback;
+
+begin;
+  select test.act_as(:'aluno');
+  select test.expect_rowcount('aluno NAO exclui item de dados da base',
+    $q$delete from public.base_info where key='cep' returning id$q$, 0);
+rollback;
+
+\echo ''
 \echo '=========== 18. Toda tabela e view publica tem grant explicito ==========='
 -- Desde 30/10/2026 o Supabase nao concede acesso automatico a tabela nova.
 -- O harness tambem nao concede (01_fixtures.sql): uma migration que crie

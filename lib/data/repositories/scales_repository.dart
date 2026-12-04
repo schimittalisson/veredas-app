@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:veredas/core/utils/slug.dart';
 import 'package:veredas/data/local/app_database.dart';
 import 'package:veredas/data/repositories/outbox_helper.dart';
 
@@ -302,7 +303,11 @@ class ScalesRepository {
     final now = DateTime.now().toUtc();
 
     final existing = await _db.select(_db.scaleTypeRows).get();
-    final slug = _uniqueSlug(name, existing.map((t) => t.slug).toSet());
+    final slug = uniqueSlug(
+      name,
+      existing.map((t) => t.slug).toSet(),
+      fallback: 'escala-${_uuid.v4().substring(0, 8)}',
+    );
     // No fim da barra de abas: uma escala nova não se mete no meio das que a
     // base já usa. A ordem é editável logo depois.
     final ordering = existing.fold<int>(0, (max, t) => t.ordering > max ? t.ordering : max) + 1;
@@ -438,47 +443,6 @@ class ScalesRepository {
   }
 
   // --- Helpers --------------------------------------------------------------
-
-  /// "Café da Manhã" -> "cafe-da-manha"; com sufixo numérico se já existir.
-  ///
-  /// O slug é único no servidor (índice), então uma colisão viraria erro só
-  /// depois da viagem — e a linha otimista já estaria na tela. Resolver aqui
-  /// custa uma consulta ao cache.
-  static String _uniqueSlug(String name, Set<String> taken) {
-    final base = _slugify(name);
-    if (!taken.contains(base)) return base;
-    for (var i = 2;; i++) {
-      final candidate = '$base-$i';
-      if (!taken.contains(candidate)) return candidate;
-    }
-  }
-
-  static String _slugify(String name) {
-    final buffer = StringBuffer();
-    for (final char in name.toLowerCase().split('')) {
-      final plain = _accents[char] ?? char;
-      if (RegExp(r'[a-z0-9]').hasMatch(plain)) {
-        buffer.write(plain);
-      } else if (!buffer.toString().endsWith('-')) {
-        buffer.write('-');
-      }
-    }
-    final slug = buffer.toString().replaceAll(RegExp(r'^-+|-+$'), '');
-    // Um nome só de emoji ou pontuação deixaria o slug vazio, e o servidor
-    // exige um valor: o id cobre o caso sem inventar regra nova.
-    return slug.isEmpty ? 'escala-${_uuid.v4().substring(0, 8)}' : slug;
-  }
-
-  /// Só as letras acentuadas do português — `unaccent` mora no servidor e não
-  /// vale embarcar uma tabela Unicode inteira para gerar um slug.
-  static const _accents = {
-    'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a',
-    'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
-    'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
-    'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o',
-    'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u',
-    'ç': 'c', 'ñ': 'n',
-  };
 
   /// Converte DateTime para string "YYYY-MM-DD" (formato `date` do PG).
   static String _dateOnly(DateTime dt) {

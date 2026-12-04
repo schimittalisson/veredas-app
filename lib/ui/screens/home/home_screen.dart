@@ -23,6 +23,7 @@ import 'package:veredas/ui/widgets/empty_state.dart';
 import 'package:veredas/ui/widgets/loading_state.dart';
 import 'package:veredas/ui/widgets/pull_to_refresh.dart';
 import 'package:veredas/ui/widgets/section_header.dart';
+import 'package:veredas/ui/widgets/social_platform.dart';
 
 /// Tela Início — a primeira tab.
 ///
@@ -612,7 +613,10 @@ class _SocialLinks extends ConsumerWidget {
     return links.when(
       loading: () => const SizedBox.shrink(),
       error: (_,_) => const SizedBox.shrink(),
-      data: (data) {
+      data: (all) {
+        // `is_active` desligado é o "esconder sem perder o link" do editor
+        // em Administração → Dados da base.
+        final data = [for (final link in all) if (link.isActive) link];
         if (data.isEmpty) return const SizedBox.shrink();
 
         return Padding(
@@ -652,7 +656,8 @@ class _SocialButton extends StatelessWidget {
     // O `Tooltip` sai: é um padrão de desktop/Material e no iOS não existe
     // dica ao toque longo. O rótulo vira label semântico para o leitor de tela.
     return Semantics(
-      label: link.label ?? link.platform,
+      label: link.label ??
+          socialPlatformName(AppLocalizations.of(context), link.platform),
       button: true,
       child: CupertinoButton(
         padding: EdgeInsets.zero,
@@ -667,7 +672,7 @@ class _SocialButton extends StatelessWidget {
             shape: BoxShape.circle,
           ),
           child: Icon(
-            _iconForPlatform(link.platform),
+            socialPlatformIcon(link.platform),
             color: colors.onTintContainer,
           ),
         ),
@@ -687,25 +692,6 @@ class _SocialButton extends StatelessWidget {
     if (!ok && context.mounted) {
       showAppToast(context, l.home_link_open_error, isError: true);
     }
-  }
-
-  /// Ícone Cupertino para a plataforma. O conjunto da Apple não tem logos de
-  /// marca (nem Facebook, nem Instagram), então usamos o símbolo genérico mais
-  /// próximo da função de cada rede — câmera para Instagram, balão para
-  /// WhatsApp. O `flutter_svg` com os logos reais seria mais fiel, mas adiciona
-  /// uma dependência só para isto — deixamos para quando o solicitante pedir.
-  IconData _iconForPlatform(String platform) {
-    final p = platform.toLowerCase();
-    if (p.contains('instagram')) return CupertinoIcons.camera;
-    if (p.contains('facebook')) return CupertinoIcons.person_2_fill;
-    if (p.contains('whatsapp')) return CupertinoIcons.chat_bubble_2;
-    if (p.contains('youtube')) return CupertinoIcons.play_circle;
-    if (p.contains('twitter') || p.contains('x')) return CupertinoIcons.at;
-    if (p.contains('tiktok')) return CupertinoIcons.music_note;
-    if (p.contains('spotify')) return CupertinoIcons.waveform;
-    if (p.contains('email') || p.contains('gmail')) return CupertinoIcons.mail;
-    if (p.contains('phone')) return CupertinoIcons.phone;
-    return CupertinoIcons.link;
   }
 }
 
@@ -915,9 +901,9 @@ class _BaseInfoTileState extends ConsumerState<_BaseInfoTile> {
             id: widget.item.id,
             value: result,
           );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        showAppToast(context, e.toString(), isError: true);
+        showAppToast(context, l.error_generic, isError: true);
       }
     }
   }

@@ -533,7 +533,8 @@ Atualize esta seção ao concluir cada fase.
       (`announcement_editor_screen.dart`). Nome do autor denormalizado
       (`authorName` em `AnnouncementRow`, exibido na UI). Detalhe do aviso
       (`/aviso?id=`, `announcement_detail_screen.dart`) com editar/excluir
-      para admin. TODO: editor de base_info (`BaseDataScreen`).
+      para admin. Perguntas frequentes e redes sociais editáveis em
+      Administração → Dados da base (ver decisões no fim).
 - [x] Fase 6 — Tela Agenda — abas Eventos (TableCalendar + lista do dia +
       próximos, `cached_network_image` para capas) e Cronograma (grade
       semanal proporcional + lista por dia). FAB só admin. Editores de
@@ -566,7 +567,9 @@ Atualize esta seção ao concluir cada fase.
       EscalasScreen (`/admin/escalas`: criar, renomear, reordenar por arrasto,
       ocultar e excluir escalas + editor `scale_type_editor_screen.dart`).
       Rotas de admin + guard no router (não-admin → /inicio). Todas as 6
-      RPCs implementadas (`supabase_admin_service.dart`). TODO: BaseDataScreen.
+      RPCs implementadas (`supabase_admin_service.dart`). BaseDataScreen
+      (`/admin/base`: perguntas frequentes e redes sociais — criar, editar,
+      reordenar, ocultar rede e excluir; ver decisões no fim).
 - [x] Fase 10 — Qualidade, iOS e lançamento — flutter_launcher_icons (logo
       900x900), ProGuard + minify/shrink + signing config via key.properties
       (gitignored), Info.plist (CFBundleLocalizations pt/pt-BR,
@@ -1946,3 +1949,56 @@ abria.
     `test/core/notification_wiring_test.dart` (5), 6 asserções no harness
     (§20), `supabase/functions/notify-announcement/fcm_test.ts` (JWT RS256
     verificado com chave gerada na hora; roda com `npx tsx`).
+
+#### Dados da base: perguntas frequentes e redes sociais pelo app (pós-Fase 10)
+
+Era o TODO das Fases 5 e 9. O item "Dados da base" do menu de Administração
+levava de volta à própria Administração. O admin só trocava o **valor** de um
+item já existente, pelo lápis da tela Início; criar, renomear, reordenar ou
+excluir um item, e qualquer mudança nas redes sociais, só pelo SQL Editor.
+
+1. **`/admin/base` (`base_data_screen.dart`)** tem as duas listas numa
+   rolagem só, arrastáveis pela alça (mesmo desenho de `/admin/escalas`), e
+   um editor para cada (`base_info_editor_screen.dart`,
+   `social_link_editor_screen.dart`). O lápis da tela Início continua, para o
+   conserto rápido do valor.
+2. **Pela outbox, sem migration.** As policies `*_admin_write` (`FOR ALL
+   is_admin()`) já cobriam insert, update e delete desde a Fase 1.
+3. **As duas entidades passaram a `fullReplace` com DELETE físico**
+   (`softDelete: false`). Com exclusão, o incremental tinha o buraco de
+   `documents`: a policy de SELECT esconde a lápide de quem não é admin, e o
+   item excluído ficaria na tela Início de todo obreiro para sempre. E o
+   soft delete não serve por causa dos índices únicos em `base_info.key` e
+   `social_links.platform`, que valem também para linha com `deleted_at`:
+   excluir o Instagram e cadastrá-lo de novo bateria no índice (há asserção
+   provando). São poucas linhas; baixar tudo a cada sync é barato.
+4. **Versões antigas do app continuam incrementais** e não veem o DELETE
+   físico: um item excluído fica no cache delas até atualizarem. Nada quebra,
+   e o primeiro pull da versão nova limpa a tabela.
+5. **`key` e `platform` não são campos livres.** A `key` é derivada do
+   título na criação (`core/utils/slug.dart`, o mesmo `uniqueSlug` do `slug`
+   das escalas, agora compartilhado) e não muda depois. A rede é escolhida
+   numa folha que só oferece as plataformas ainda livres — a lista é o CHECK
+   de `social_links.platform` (`socialPlatforms` em `home_repository.dart`);
+   com as sete cadastradas, "Adicionar rede social" some.
+6. **Ocultar rede é `is_active = false`**, e a tela Início passou a respeitar
+   a coluna (antes ela mostrava tudo). Excluir e ocultar significam coisas
+   diferentes, como nas escalas.
+7. **O link ganha `https://` se vier sem esquema** (`normalizeSocialUrl`).
+   O admin cola o endereço como o navegador mostra, e sem esquema o
+   `url_launcher` da tela Início não abre nada.
+8. **O mesmo `nullToAbsent` de sempre, agora no pull e na escrita das redes.**
+   `_upsertSocialLink` usa `SocialLinkRowsCompanion` com `Value(...)`, e a
+   escrita usa `update(...).write(Companion)`: apagar a descrição grava null
+   no cache, em vez de deixar a antiga até o próximo pull.
+9. **Tema: `navActionTextStyle` definido.** Era o primeiro teste a empilhar
+   uma tela com barra sobre outra, e pegou um assert do Flutter em debug: o
+   título da tela de baixo vira o rótulo do "voltar" numa animação que
+   interpola os dois estilos, e o padrão do "voltar" (`inherit: false`) não
+   interpola com o nosso (`inherit: true`). Valia para toda navegação entre
+   telas com barra em debug; o release não tem o assert.
+10. Coberto por `test/sync/base_data_test.dart` (13 testes: payloads,
+    DELETE físico, reordenação, fullReplace, rótulo nulo, lápide),
+    `test/ui/base_data_screen_test.dart` (8: listas, rede oculta, adicionar
+    some com as sete redes, editores, normalização do link) e 14 asserções no
+    harness (§21).

@@ -62,6 +62,13 @@ CupertinoThemeData cupertinoThemeFor(AppColors colors, Brightness brightness) {
       textStyle: AppTypography.body.copyWith(color: colors.label),
       actionTextStyle: AppTypography.body.copyWith(color: colors.tint),
       navTitleTextStyle: AppTypography.navTitle.copyWith(color: colors.label),
+      // Ao empilhar uma tela com barra sobre outra, o título de baixo vira o
+      // rótulo do "voltar" numa animação que interpola os dois estilos. O
+      // padrão do Flutter para o "voltar" tem `inherit: false`, e o nosso
+      // título, `inherit: true` (ver a regra do `fontFamily` em
+      // AppTypography): a interpolação falha com assert em debug, e o quadro
+      // da transição sai como erro. Mesma família de estilo nos dois lados.
+      navActionTextStyle: AppTypography.body.copyWith(color: colors.tint),
       navLargeTitleTextStyle:
           AppTypography.largeTitle.copyWith(color: colors.label),
       tabLabelTextStyle: AppTypography.caption2,

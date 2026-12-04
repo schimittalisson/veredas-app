@@ -623,16 +623,21 @@ Future<void> _restoreBaseInfo(AppDatabase db, Map<String, dynamic> j) async {
 
 // --- social_links ----------------------------------------------------------
 
+/// Companion com `Value` em cada coluna, e não a linha inteira: o
+/// `insertOnConflictUpdate(SocialLinkRow(...))` monta os valores com
+/// `nullToAbsent: true` e **omite** as colunas nulas, então o admin apagar o
+/// rótulo no servidor não apagaria o rótulo no cache dos outros. Mesmo
+/// conserto de `_upsertInvite`.
 Future<void> _upsertSocialLink(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.socialLinkRows).insertOnConflictUpdate(
-        SocialLinkRow(
-          id: j['id'] as String,
-          platform: j['platform'] as String,
-          url: j['url'] as String,
-          label: j['label'] as String?,
-          ordering: _intReq(j['ordering']),
-          isActive: _bool(j['is_active'], d: true),
-          updatedAt: _dtReq(j['updated_at']),
+        SocialLinkRowsCompanion(
+          id: Value(j['id'] as String),
+          platform: Value(j['platform'] as String),
+          url: Value(j['url'] as String),
+          label: Value(j['label'] as String?),
+          ordering: Value(_intReq(j['ordering'])),
+          isActive: Value(_bool(j['is_active'], d: true)),
+          updatedAt: Value(_dtReq(j['updated_at'])),
         ),
       );
 }
@@ -987,10 +992,24 @@ final List<SyncEntity> syncEntities = [
     clear: _clearAnnouncement,
     restore: _restoreAnnouncement,
   ),
+  // base_info e social_links: **fullReplace e DELETE físico**, desde a tela
+  // de Dados da base (Administração).
+  //
+  // Enquanto só o valor de um item podia mudar, incremental bastava. Com
+  // exclusão, a policy de SELECT (`deleted_at is null`) esconderia a lápide de
+  // quem não é admin, e o pull incremental nunca a veria: o item excluído
+  // ficaria na tela Início de todo obreiro para sempre — o mesmo buraco de
+  // `documents`. São poucas linhas; baixar tudo a cada sync é barato.
+  //
+  // DELETE físico, e não soft delete, por causa dos índices únicos em
+  // `base_info.key` e `social_links.platform`, que valem também para linhas
+  // com `deleted_at`: excluir o Instagram e cadastrá-lo de novo bateria no
+  // índice. Com fullReplace, o DELETE físico chega aos outros aparelhos.
   const SyncEntity(
     name: 'base_info',
     remoteTable: 'base_info',
-    mode: SyncMode.incremental,
+    mode: SyncMode.fullReplace,
+    softDelete: false,
     order: 0,
     upsert: _upsertBaseInfo,
     remove: _removeBaseInfo,
@@ -1000,7 +1019,8 @@ final List<SyncEntity> syncEntities = [
   const SyncEntity(
     name: 'social_links',
     remoteTable: 'social_links',
-    mode: SyncMode.incremental,
+    mode: SyncMode.fullReplace,
+    softDelete: false,
     order: 0,
     upsert: _upsertSocialLink,
     remove: _removeSocialLink,
