@@ -8,8 +8,11 @@ import 'package:veredas/core/theme/app_typography.dart';
 import 'package:veredas/data/local/app_database.dart';
 import 'package:veredas/l10n/app_localizations.dart';
 import 'package:veredas/providers/auth_providers.dart';
+import 'package:veredas/providers/infra_providers.dart';
 import 'package:veredas/providers/scales_providers.dart';
 import 'package:veredas/ui/navigation/app_router.dart';
+import 'package:veredas/ui/widgets/app_toast.dart';
+import 'package:veredas/ui/widgets/confirm_dialog.dart';
 import 'package:veredas/ui/widgets/empty_state.dart';
 import 'package:veredas/ui/widgets/pull_to_refresh.dart';
 
@@ -88,6 +91,63 @@ class _ScaleTabViewState extends ConsumerState<ScaleTabView> {
     setState(() => _periodStart = _startOfCurrentPeriod());
   }
 
+  /// Só escala semanal: num mês, "o mesmo dia" cai em outro dia da semana, e
+  /// copiar exigiria outra regra ("1ª segunda do mês"). Adhoc não tem período.
+  bool get _canCopyWeek =>
+      widget.canEdit && widget.scaleType.cadence == 'weekly';
+
+  /// Traz para a semana aberta as atribuições da semana anterior.
+  ///
+  /// Destino vazio copia direto — é o caso comum, e uma pergunta ali seria só
+  /// atrito. Destino com dados pede confirmação, porque substituir apaga.
+  Future<void> _copyPreviousWeek() async {
+    final l = AppLocalizations.of(context);
+    final repo = ref.read(scalesRepositoryProvider);
+    final scaleTypeId = widget.scaleType.id;
+    // Fixa a semana: a pessoa pode navegar enquanto o diálogo está aberto.
+    final target = _periodStart;
+    final previous = DateTime(target.year, target.month, target.day - 7);
+
+    try {
+      final sourceCount = await repo.countWeek(scaleTypeId, previous);
+      if (!mounted) return;
+      if (sourceCount == 0) {
+        showAppToast(context, l.scales_copy_source_empty);
+        return;
+      }
+
+      final existing = await repo.countWeek(scaleTypeId, target);
+      if (!mounted) return;
+      if (existing > 0) {
+        final confirmed = await ConfirmDialog.show(
+          context,
+          title: l.scales_copy_replace_title,
+          message: l.scales_copy_replace_message(existing),
+          confirmLabel: l.scales_copy_replace_confirm,
+        );
+        if (!confirmed || !mounted) return;
+      }
+
+      final result = await repo.copyWeek(
+        scaleTypeId: scaleTypeId,
+        toWeekStart: target,
+        replace: existing > 0,
+      );
+      if (!mounted) return;
+      final done = l.scales_copy_done(result.copied);
+      showAppToast(
+        context,
+        result.skipped > 0
+            ? '$done ${l.scales_copy_skipped(result.skipped)}'
+            : done,
+      );
+    } catch (_) {
+      // A cópia é local (cache + outbox); falhar aqui é erro do drift, sem
+      // nada que a pessoa possa corrigir além de tentar de novo.
+      if (mounted) showAppToast(context, l.error_generic, isError: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -108,6 +168,7 @@ class _ScaleTabViewState extends ConsumerState<ScaleTabView> {
           onPrevious: _previousPeriod,
           onNext: _nextPeriod,
           onToday: _goToToday,
+          onCopyPreviousWeek: _canCopyWeek ? _copyPreviousWeek : null,
         ),
         // Meio pixel é a espessura do separador do iOS — o Divider do Material
         // não existe aqui.
@@ -117,6 +178,7 @@ class _ScaleTabViewState extends ConsumerState<ScaleTabView> {
             scaleType: widget.scaleType,
             periodStart: _periodStart,
             canEdit: widget.canEdit,
+            onCopyPreviousWeek: _canCopyWeek ? _copyPreviousWeek : null,
           ),
         ),
       ],
@@ -147,6 +209,7 @@ class _PeriodNavigator extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onToday,
+    this.onCopyPreviousWeek,
   });
 
   final String cadence;
@@ -154,6 +217,9 @@ class _PeriodNavigator extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final VoidCallback onToday;
+
+  /// Nulo quando a cópia não se aplica (sem permissão, ou escala não semanal).
+  final VoidCallback? onCopyPreviousWeek;
 
   @override
   Widget build(BuildContext context) {
@@ -203,6 +269,20 @@ class _PeriodNavigator extends StatelessWidget {
               style: AppTypography.subheadline.copyWith(color: colors.tint),
             ),
           ),
+          // Aqui, e não na barra de navegação da tela: é ação sobre a semana
+          // que este navegador mostra, e a semana vive no estado desta aba.
+          if (onCopyPreviousWeek != null)
+            Semantics(
+              label: l.scales_copy_previous_week,
+              button: true,
+              excludeSemantics: true,
+              child: CupertinoButton(
+                padding: const EdgeInsets.all(8),
+                minimumSize: Size.zero,
+                onPressed: onCopyPreviousWeek,
+                child: Icon(CupertinoIcons.doc_on_doc, color: colors.tint),
+              ),
+            ),
         ],
       ),
     );
@@ -218,11 +298,13 @@ class _PeriodBody extends ConsumerWidget {
     required this.scaleType,
     required this.periodStart,
     required this.canEdit,
+    this.onCopyPreviousWeek,
   });
 
   final ScaleTypeRow scaleType;
   final DateTime periodStart;
   final bool canEdit;
+  final VoidCallback? onCopyPreviousWeek;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -230,11 +312,38 @@ class _PeriodBody extends ConsumerWidget {
     final colors = context.colors;
     final cadence = scaleType.cadence;
 
-    // Calcula o intervalo de datas.
+    // Calcula o intervalo de datas. Fechado nos dois lados (`isBetweenValues`
+    // no DAO), então a semana termina no domingo: com a segunda seguinte o
+    // estado vazio e o "Você está escalado N×" contariam um dia que a grade
+    // não mostra.
     final from = periodStart;
     final to = cadence == 'weekly'
-        ? periodStart.add(const Duration(days: 7))
+        ? DateTime(periodStart.year, periodStart.month, periodStart.day + 6)
         : DateTime(periodStart.year, periodStart.month + 1, 0);
+
+    // Tamanho da semana anterior, para o botão de copiar do estado vazio —
+    // diz o que vai acontecer, e some quando não há nada a copiar.
+    final previousCount = onCopyPreviousWeek == null
+        ? 0
+        : ref
+                  .watch(
+                    assignmentsProvider((
+                      scaleTypeId: scaleType.id,
+                      from: DateTime(
+                        periodStart.year,
+                        periodStart.month,
+                        periodStart.day - 7,
+                      ),
+                      to: DateTime(
+                        periodStart.year,
+                        periodStart.month,
+                        periodStart.day - 1,
+                      ),
+                    )),
+                  )
+                  .value
+                  ?.length ??
+              0;
 
     final query = (scaleTypeId: scaleType.id, from: from, to: to);
     final assignments = ref.watch(assignmentsProvider(query));
@@ -260,24 +369,48 @@ class _PeriodBody extends ConsumerWidget {
               title: l.scales_no_assignments,
               icon: CupertinoIcons.doc_text,
               action: canEdit
-                  ? CupertinoButton.filled(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 10,
-                      ),
-                      onPressed: () => context.push(
-                        '${Routes.escalaAtribuicaoNovo}?scaleTypeId=${scaleType.id}',
-                      ),
-                      // CupertinoButton não tem slot de ícone: o par
-                      // ícone+texto do FilledButton.icon vira uma Row.
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(CupertinoIcons.add, size: 18),
-                          const SizedBox(width: 6),
-                          Text(l.scales_mount),
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CupertinoButton.filled(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          onPressed: () => context.push(
+                            '${Routes.escalaAtribuicaoNovo}?scaleTypeId=${scaleType.id}',
+                          ),
+                          // CupertinoButton não tem slot de ícone: o par
+                          // ícone+texto do FilledButton.icon vira uma Row.
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(CupertinoIcons.add, size: 18),
+                              const SizedBox(width: 6),
+                              Text(l.scales_mount),
+                            ],
+                          ),
+                        ),
+                        if (onCopyPreviousWeek != null &&
+                            previousCount > 0) ...[
+                          const SizedBox(height: 12),
+                          CupertinoButton(
+                            onPressed: onCopyPreviousWeek,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(l.scales_copy_previous_week),
+                                Text(
+                                  l.scales_copy_previous_count(previousCount),
+                                  style: AppTypography.footnote.copyWith(
+                                    color: colors.secondaryLabel,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
-                      ),
+                      ],
                     )
                   : null,
             ),

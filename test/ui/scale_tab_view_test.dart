@@ -253,4 +253,116 @@ void main() {
       await unmount(tester);
     });
   });
+
+  // "Copiar da semana anterior": a lógica da cópia está coberta em
+  // test/sync/scale_copy_test.dart; aqui, quem vê o botão e o que ele faz.
+  group('copiar da semana anterior', () {
+    Future<void> seedOn(String id, DateTime day, List<String> memberIds) =>
+        syncEntityByName('scale_assignments')!.upsert(db, {
+          'id': id,
+          'scale_type_id': 'st-almoco',
+          'starts_on': day.toIso8601String(),
+          'ends_on': null,
+          'slot': null,
+          'task': null,
+          'assignee_id': null,
+          'assignee_name': null,
+          'member_ids': memberIds,
+          'member_names': const <String>[],
+          'notes': null,
+          'created_by': null,
+          'updated_at': DateTime.utc(2026, 9, 1).toIso8601String(),
+        });
+
+    DateTime lastMonday() {
+      final m = thisMonday();
+      return DateTime(m.year, m.month, m.day - 7);
+    }
+
+    /// Deixa a escrita no drift terminar e o toast (3 s) sair de cena — um
+    /// timer pendente no fim reprova o teste mesmo com as asserções verdes.
+    Future<void> settleCopy(WidgetTester tester) async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pump(const Duration(seconds: 4));
+    }
+
+    testWidgets('semana vazia oferece a cópia, e ela preenche a semana',
+        (tester) async {
+      await seedOn('passada', lastMonday(), ['u2']);
+
+      await pumpTab(tester, canEdit: true);
+
+      expect(find.text('Copiar da semana anterior'), findsOneWidget);
+      expect(find.text('1 atribuição'), findsOneWidget);
+
+      await tester.tap(find.text('Copiar da semana anterior'));
+      await settleCopy(tester);
+
+      // Sem pergunta: o destino estava vazio.
+      expect(find.text('Substituir a semana?'), findsNothing);
+      expect(find.text('Bia'), findsOneWidget);
+      expect(find.text('Copiar da semana anterior'), findsNothing);
+
+      await unmount(tester);
+    });
+
+    testWidgets('sem nada na semana anterior, o botão não aparece',
+        (tester) async {
+      await pumpTab(tester, canEdit: true);
+
+      expect(find.text('Copiar da semana anterior'), findsNothing);
+
+      await unmount(tester);
+    });
+
+    testWidgets('quem não pode editar não vê a cópia', (tester) async {
+      await seedOn('passada', lastMonday(), ['u2']);
+
+      await pumpTab(tester, canEdit: false);
+
+      expect(find.text('Copiar da semana anterior'), findsNothing);
+      expect(find.byIcon(CupertinoIcons.doc_on_doc), findsNothing);
+
+      await unmount(tester);
+    });
+
+    testWidgets('escala mensal não tem cópia', (tester) async {
+      await pumpTab(
+        tester,
+        canEdit: true,
+        scaleType: lunchType().copyWith(cadence: 'monthly'),
+      );
+
+      expect(find.byIcon(CupertinoIcons.doc_on_doc), findsNothing);
+
+      await unmount(tester);
+    });
+
+    testWidgets('semana com dados pede confirmação antes de substituir',
+        (tester) async {
+      await seedOn('passada', lastMonday(), ['u2']);
+      await seedOn('atual', thisMonday(), ['u1']);
+
+      await pumpTab(tester, canEdit: true);
+      await tester.tap(find.byIcon(CupertinoIcons.doc_on_doc));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Substituir a semana?'), findsOneWidget);
+      expect(
+        find.textContaining('A atribuição desta semana será apagada'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Substituir'));
+      await settleCopy(tester);
+
+      expect(find.text('Bia'), findsOneWidget);
+      expect(find.text('Ana'), findsNothing);
+
+      await unmount(tester);
+    });
+  });
 }

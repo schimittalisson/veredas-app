@@ -517,7 +517,8 @@ Atualize esta seção ao concluir cada fase.
       (`scale_assignment_editor_screen.dart`), alcançável tocando numa
       atribuição já montada, com exclusão dentro dele. Atribuição em equipe +
       responsável geral e escala de Almoço (ver decisões no fim deste
-      arquivo). TODO: duplicar semana, seleção múltipla com exclusão em lote.
+      arquivo). "Copiar da semana anterior" implementado (ver decisões no
+      fim). TODO: seleção múltipla com exclusão em lote.
 - [x] Fase 8 — Mural de Oração — feed com busca por título (debounce 400ms),
       composer inline, PrayerCard (avatar, timeago, "estou orando" toggle
       otimista, badge "Respondido", popup Editar/Excluir/Marcar respondido),
@@ -1172,6 +1173,42 @@ registro.
    exige `is_admin()`, vale só para o DELETE físico, que o app não usa.
 7. Coberto por `test/ui/scale_tab_view_test.dart`: o toque abre o editor com o
    id certo na lista e na grade, e não abre nada para quem não pode editar.
+
+#### Copiar a escala da semana anterior (pós-Fase 10)
+
+Pedido de um usuário: a escala de uma semana costuma repetir a anterior, ou
+mudar pouco. Era o "Duplicar semana anterior" que o `docs/TELAS.md` já previa.
+
+1. **A cópia traz para a semana aberta, e não envia para outra.** Quem monta
+   a escala navega até a semana seguinte (vazia) e copia dali: o botão mora
+   no estado vazio da semana, com o número de atribuições ("14 atribuições"),
+   e some quando a semana anterior está vazia. Com a semana já preenchida, o
+   mesmo gesto fica no ícone ao lado de "Hoje", no navegador de período — não
+   na barra da tela, porque a semana aberta vive no estado da aba.
+2. **Pela outbox, não por RPC.** `ScalesRepository.copyWeek` chama
+   `createAssignment` para cada linha: aparece na hora, funciona sem sinal e
+   a permissão é a mesma da criação avulsa (`manages_scale`). Tudo numa
+   `transaction` do drift; as transações do `OutboxHelper` viram savepoints,
+   e uma falha no meio não deixa a semana meio copiada. Sem migration.
+3. **Destino com dados: substituir, com confirmação.** As atribuições do
+   destino saem por soft delete (a mesma `deleteAssignment`) e entram as da
+   semana anterior. Juntar as duas deixaria duas equipes no mesmo dia.
+4. **Só escala semanal.** Numa mensal, "o mesmo dia" cai em outro dia da
+   semana; copiar pediria outra regra ("1ª segunda do mês").
+5. **Quem não está aprovado na base sai da cópia** (de `member_ids` e do
+   responsável geral). A atribuição que fica sem ninguém é pulada — o CHECK
+   `assignment_has_someone` a recusaria — e o toast conta quantas. Nomes
+   digitados à mão vão como estão.
+6. **A origem é `[segunda, segunda seguinte)`, aberta no fim.** O DAO usa
+   `isBetweenValues`, fechado nos dois lados, e a tela pedia a semana até a
+   segunda seguinte: uma atribuição daquela segunda contava na semana errada
+   (a grade a descartava, mas o estado vazio e o "Você está escalado N×" não).
+   Na cópia isso duplicaria a segunda de destino. A tela passou a pedir até o
+   domingo.
+7. Coberto por `test/sync/scale_copy_test.dart` (7 testes: datas, virada de
+   ano, recorte da semana, substituir, filtro de membros) e 5 testes novos em
+   `test/ui/scale_tab_view_test.dart` (quem vê o botão, cópia direta,
+   confirmação de substituir).
 
 #### Arquivo excluído voltava a cada sync — só para o admin (pós-Fase 10)
 

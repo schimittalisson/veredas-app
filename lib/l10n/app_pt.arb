@@ -375,6 +375,26 @@
       "end": { "type": "String" }
     }
   },
+  "scales_copy_previous_week": "Copiar da semana anterior",
+  "scales_copy_previous_count": "{n, plural, =1{1 atribuição} other{{n} atribuições}}",
+  "@scales_copy_previous_count": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "scales_copy_source_empty": "A semana anterior não tem atribuições para copiar.",
+  "scales_copy_replace_title": "Substituir a semana?",
+  "scales_copy_replace_message": "{existing, plural, =1{A atribuição desta semana será apagada e trocada} other{As {existing} atribuições desta semana serão apagadas e trocadas}} pelas da semana anterior.",
+  "@scales_copy_replace_message": {
+    "placeholders": { "existing": { "type": "int" } }
+  },
+  "scales_copy_replace_confirm": "Substituir",
+  "scales_copy_done": "{n, plural, =0{Nenhuma atribuição copiada.} =1{1 atribuição copiada.} other{{n} atribuições copiadas.}}",
+  "@scales_copy_done": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "scales_copy_skipped": "{n, plural, =1{1 ficou sem ninguém escalado e não foi copiada.} other{{n} ficaram sem ninguém escalado e não foram copiadas.}}",
+  "@scales_copy_skipped": {
+    "placeholders": { "n": { "type": "int" } }
+  },
   "scales_assignee_unknown": "A definir",
   "scales_lead_badge": "responsável",
   "scales_slot_label": "Área",

@@ -171,6 +171,116 @@ class ScalesRepository {
     );
   }
 
+  /// Quantas atribuições a escala tem na semana que começa em [weekStart].
+  ///
+  /// A tela usa isto para decidir, antes de copiar, se há o que copiar e se o
+  /// destino precisa da confirmação de substituir.
+  Future<int> countWeek(String scaleTypeId, DateTime weekStart) async =>
+      (await _weekAssignments(scaleTypeId, weekStart)).length;
+
+  /// Copia para a semana de [toWeekStart] as atribuições da semana anterior.
+  ///
+  /// Cada atribuição vira uma nova, sete dias depois, pelo mesmo
+  /// [createAssignment] da tela — aparece na hora e sobe pela outbox, então
+  /// funciona sem sinal. A permissão é a mesma da criação avulsa
+  /// (`scale_assignments_insert`, `manages_scale`).
+  ///
+  /// [replace] apaga antes o que já houver no destino (soft delete, como a
+  /// exclusão avulsa). Sem ele, o destino com dados ganharia uma segunda
+  /// equipe em cada dia — a tela só chama com `false` quando o destino está
+  /// vazio.
+  ///
+  /// Quem já não está aprovado na base (removido, acesso revogado) sai da
+  /// cópia: copiar uma semana é escalar de novo, e não se escala quem não
+  /// está mais aqui. Uma atribuição que fica sem ninguém é pulada — o CHECK
+  /// `assignment_has_someone` a recusaria no servidor. Nomes digitados à mão
+  /// (`member_names`, `assignee_name`) não têm como ser conferidos e vão como
+  /// estão.
+  ///
+  /// Tudo numa transação: as transações de cada escrita do `OutboxHelper`
+  /// viram savepoints desta, e uma falha no meio não deixa a semana meio
+  /// copiada no cache nem na fila.
+  Future<({int copied, int skipped})> copyWeek({
+    required String scaleTypeId,
+    required DateTime toWeekStart,
+    bool replace = false,
+  }) {
+    final to = _atMidnight(toWeekStart);
+    final from = _plusDays(to, -7);
+
+    return _db.transaction(() async {
+      final source = await _weekAssignments(scaleTypeId, from);
+
+      if (replace) {
+        for (final existing in await _weekAssignments(scaleTypeId, to)) {
+          await deleteAssignment(existing.id);
+        }
+      }
+
+      final active =
+          (await (_db.select(
+                _db.profileRows,
+              )..where((t) => t.isApproved.equals(true))).get())
+              .map((p) => p.id)
+              .toSet();
+
+      var copied = 0;
+      var skipped = 0;
+      for (final a in source) {
+        final memberIds = a.memberIds.where(active.contains).toList();
+        final assigneeId = a.assigneeId != null && active.contains(a.assigneeId)
+            ? a.assigneeId
+            : null;
+        final hasSomeone =
+            memberIds.isNotEmpty ||
+            a.memberNames.any((n) => n.trim().isNotEmpty) ||
+            assigneeId != null ||
+            (a.assigneeName?.trim().isNotEmpty ?? false);
+        if (!hasSomeone) {
+          skipped++;
+          continue;
+        }
+
+        await createAssignment(
+          scaleTypeId: scaleTypeId,
+          startsOn: _plusDays(a.startsOn, 7),
+          endsOn: a.endsOn != null ? _plusDays(a.endsOn!, 7) : null,
+          slot: a.slot,
+          task: a.task,
+          assigneeId: assigneeId,
+          assigneeName: a.assigneeName,
+          memberIds: memberIds,
+          memberNames: a.memberNames,
+          notes: a.notes,
+        );
+        copied++;
+      }
+
+      return (copied: copied, skipped: skipped);
+    });
+  }
+
+  /// Atribuições que **começam** na semana de [weekStart] — de segunda,
+  /// inclusive, à segunda seguinte, exclusive. O fim aberto importa: com
+  /// `isBetweenValues` (fechado nos dois lados) a segunda seguinte entraria na
+  /// origem e seria copiada para cima dela mesma.
+  Future<List<ScaleAssignmentRow>> _weekAssignments(
+    String scaleTypeId,
+    DateTime weekStart,
+  ) {
+    final start = _atMidnight(weekStart);
+    final end = _plusDays(start, 7);
+    return (_db.select(_db.scaleAssignmentRows)
+          ..where(
+            (t) =>
+                t.scaleTypeId.equals(scaleTypeId) &
+                t.startsOn.isBiggerOrEqualValue(start) &
+                t.startsOn.isSmallerThanValue(end),
+          )
+          ..orderBy([(t) => OrderingTerm.asc(t.startsOn)]))
+        .get();
+  }
+
   // --- Scale types (administração) ------------------------------------------
   //
   // Pela outbox, e não por RPC como as outras ações de admin: o efeito é
@@ -376,6 +486,15 @@ class ScalesRepository {
     return '${d.year.toString().padLeft(4, '0')}'
         '-${d.month.toString().padLeft(2, '0')}'
         '-${d.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Soma dias pelo calendário, e não por `Duration`: na virada do horário de
+  /// verão 7 × 24 h não cai no mesmo horário, e a meia-noite viraria 23:00 do
+  /// dia anterior. O Brasil não tem mais DST, mas o aparelho pode estar em
+  /// outro fuso.
+  static DateTime _plusDays(DateTime dt, int days) {
+    final d = dt.toLocal();
+    return DateTime(d.year, d.month, d.day + days);
   }
 
   /// DateTime à meia-noite local (para comparações por dia no cache).
