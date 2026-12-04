@@ -205,14 +205,13 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
 
               // Excluir mora no fim do editor, mesma posição de
               // `admin/scale_type_editor_screen.dart` e do editor de
-              // atribuição. O cartão na lista abre o editor, então é aqui que
-              // a pessoa chega querendo tirar o evento da agenda.
+              // atribuição. O detalhe do evento leva até aqui pelo Editar, então
+              // é aqui que o admin chega querendo tirar o evento da agenda.
               //
-              // **Só para admin.** O cartão abre este editor para qualquer
-              // obreiro (ver o TODO da tela de detalhe em `events_tab.dart`),
-              // e `events_admin_write` exige `is_admin()`: para quem não é,
-              // a exclusão sairia otimista e voltaria no primeiro sync. Quem
-              // garante a permissão é a policy — esconder o botão é só não
+              // **Só para admin.** O router já não deixa outro papel abrir
+              // este editor (regra 4.6 do `_redirect`), e `events_admin_write`
+              // exige `is_admin()`. A checagem fica como segunda linha: quem
+              // garante a permissão é a policy, e esconder o botão é só não
               // oferecer o que não funciona.
               if (_isEditing && ref.watch(isAdminProvider))
                 CupertinoListSection.insetGrouped(

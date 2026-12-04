@@ -17,6 +17,7 @@ import 'package:veredas/ui/screens/admin/escalas_screen.dart';
 import 'package:veredas/ui/screens/admin/responsaveis_screen.dart';
 import 'package:veredas/ui/screens/admin/scale_type_editor_screen.dart';
 import 'package:veredas/ui/screens/agenda/agenda_screen.dart';
+import 'package:veredas/ui/screens/agenda/event_detail_screen.dart';
 import 'package:veredas/ui/screens/agenda/event_editor_screen.dart';
 import 'package:veredas/ui/screens/agenda/weekly_slot_editor_screen.dart';
 import 'package:veredas/ui/screens/auth/aguardando_screen.dart';
@@ -78,6 +79,7 @@ class Routes {
   static const String oracaoNovo = '/oracao/novo';
   static const String oracaoEditar = '/oracao/editar';
   static const String oracaoDetalhe = '/oracao/detalhe';
+  static const String eventoDetalhe = '/evento';
   static const String eventoNovo = '/evento/novo';
   static const String eventoEditar = '/evento/editar';
   static const String slotNovo = '/cronograma/novo';
@@ -279,6 +281,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.oracaoEditar,
         builder: (context, state) => PrayerEditorScreen(
           postId: state.uri.queryParameters['id'],
+        ),
+      ),
+      GoRoute(
+        path: Routes.eventoDetalhe,
+        builder: (context, state) => EventDetailScreen(
+          eventId: state.uri.queryParameters['id'] ?? '',
         ),
       ),
       GoRoute(
@@ -485,6 +493,16 @@ String? _redirect(Ref ref, String location) {
           location.startsWith('${Routes.oracao}/') ||
           location == Routes.bloqueados)) {
     return Routes.inicio;
+  }
+
+  // 4.6 O editor de evento é só do admin. Até existir a tela de detalhe, o
+  //     toque no cartão abria o editor para qualquer obreiro, e a edição
+  //     saía otimista e voltava no sync, sem mensagem — `events_admin_write`
+  //     exige `is_admin()`. Isto cobre deep link e rota empilhada.
+  if ((location.startsWith(Routes.eventoNovo) ||
+          location.startsWith(Routes.eventoEditar)) &&
+      !(profile?.isAdmin ?? false)) {
+    return Routes.agenda;
   }
 
   // 5. Tudo certo.

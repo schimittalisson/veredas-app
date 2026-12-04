@@ -85,6 +85,26 @@ void main() {
     });
   });
 
+  // O editor de evento abria para qualquer obreiro pelo toque no cartão, e a
+  // edição voltava no sync (`events_admin_write` exige `is_admin()`). O toque
+  // agora abre o detalhe; o guard cobre deep link e rota empilhada.
+  group('editor de evento', () {
+    test('obreiro lê o detalhe, mas não abre o editor', () async {
+      await signInAs(AppRole.obreiro);
+
+      expect(redirect('${Routes.eventoDetalhe}?id=x'), isNull);
+      expect(redirect(Routes.eventoNovo), Routes.agenda);
+      expect(redirect('${Routes.eventoEditar}?id=x'), Routes.agenda);
+    });
+
+    test('admin abre o editor', () async {
+      await signInAs(AppRole.admin);
+
+      expect(redirect(Routes.eventoNovo), isNull);
+      expect(redirect('${Routes.eventoEditar}?id=x'), isNull);
+    });
+  });
+
   test('obreiro continua entrando no mural', () async {
     await signInAs(AppRole.obreiro);
 

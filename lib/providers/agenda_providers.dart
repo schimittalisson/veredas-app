@@ -11,6 +11,16 @@ final allEventsProvider = StreamProvider<List<EventRow>>((ref) {
   return ref.watch(agendaDaoProvider).watchAllEvents();
 });
 
+/// Um evento pelo id, para a tela de detalhe.
+///
+/// Sai do stream do cache, e não de um parâmetro da rota: voltar do editor já
+/// mostra o evento atualizado, e um evento excluído (aqui ou pelo sync) vira
+/// estado vazio em vez de continuar na tela.
+final eventByIdProvider = Provider.family<EventRow?, String>((ref, id) {
+  final events = ref.watch(allEventsProvider).value ?? const [];
+  return events.where((e) => e.id == id).firstOrNull;
+});
+
 /// Slots do cronograma semanal, ordenados por dia e horário.
 final weeklySlotsProvider = StreamProvider<List<WeeklySlotRow>>((ref) {
   return ref.watch(agendaDaoProvider).watchWeeklySlots();

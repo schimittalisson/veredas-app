@@ -352,11 +352,10 @@ class EventCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: GestureDetector(
-        onTap: () {
-          // TODO: tela de detalhe do evento (/evento/:id) com mapa e anexos.
-          // Por ora, abre o editor em modo edição.
-          context.push('${Routes.eventoEditar}?id=${event.id}');
-        },
+        // O detalhe, e não o editor: o editor abria para qualquer obreiro, e
+        // a edição de quem não é admin voltava no sync sem mensagem. Editar
+        // fica no detalhe, só para o admin.
+        onTap: () => context.push('${Routes.eventoDetalhe}?id=${event.id}'),
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(

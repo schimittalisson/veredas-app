@@ -33,8 +33,9 @@ export PATH="$HOME/development/flutter/bin:$PATH"
   O SDK instalado originalmente era 3.24.5 (nov/2024) e **não resolve as
   dependências deste projeto**. Rode `flutter upgrade` na Fase 0 e confirme com
   `flutter --version`.
-- JDK 17 para o build Android:
-  `flutter config --jdk-dir=/usr/lib/jvm/java-17-openjdk-amd64`
+- JDK 21 para o build Android (o 17 citado nas fases antigas saiu da máquina
+  em dez/2026; o Flutter 3.44 e o Gradle do projeto rodam com o 21):
+  `flutter config --jdk-dir=/usr/lib/jvm/java-21-openjdk-amd64`
 - `libsqlite3-dev` instalado para rodar testes de drift no desktop:
   `sudo apt install libsqlite3-dev`
 - iOS **não compila no Linux**. Configure os arquivos (`Info.plist`, `Podfile`,
@@ -85,14 +86,15 @@ keys e produz um AAB que a Play recusa, sem avisar. Depois de qualquer build
 de release destinado à loja, confirme quem assinou:
 
 ```bash
-/usr/lib/jvm/java-17-openjdk-amd64/bin/jarsigner -verify -certs \
+/usr/lib/jvm/java-21-openjdk-amd64/bin/jarsigner -verify -certs \
   build/app/outputs/bundle/release/app-release.aab | grep "Signed by"
 # esperado: CN=Base Missionaria JOCUM Veredas, ...
 # se aparecer "Android Debug", o key.properties não foi lido
 ```
 
-Use o `keytool` do **JDK 17**. O que está no PATH é do GraalVM Java 8 e gera
-keystore no formato JKS antigo.
+Use o `keytool` do **JDK 21** (`/usr/lib/jvm/java-21-openjdk-amd64/bin/`).
+Um Java 8 gera keystore no formato JKS antigo — confira com `java -version`
+antes de criar uma chave.
 
 **A permissão `INTERNET` mora no manifesto `main`.** O template do Flutter só
 a declara em `debug` e `profile`, onde existe para o hot reload. Se sair do
@@ -120,13 +122,42 @@ export PATH="$HOME/Android/Sdk/platform-tools:$HOME/Android/Sdk/emulator:$PATH"
 ```
 
 ```bash
-flutter emulators                        # lista os AVDs (há um: Medium_Phone)
-flutter emulators --launch Medium_Phone
+emulator -avd Medium_Phone -no-snapshot-save -gpu swiftshader_indirect
 flutter devices                          # fica "offline" por ~20s enquanto sobe
 flutter run -d emulator-5554 --dart-define-from-file=env/dev.json
 ```
 
-Sem passar pelo Flutter, direto pelo SDK: `emulator -avd Medium_Phone &`.
+**`-gpu swiftshader_indirect` é obrigatório.** Com a GPU do host, o emulador
+morre com código 132 (instrução ilegal) assim que o app desenha a primeira
+tela — o próprio emulador avisa "Guest Angle is still unstable for API > 35".
+A renderização por software é mais lenta; um "System UI isn't responding"
+de vez em quando é isso, e "Wait" resolve.
+
+**Recriar o AVD, se ele sumir** (aconteceu em dez/2026: o pacote `emulator`
+e o `~/.android/avd` desapareceram da máquina). O `cmdline-tools` instalado
+não conhece o perfil `medium_phone`; o `pixel_6` tem a mesma tela
+(1080×2400). Com 1,5 GB de RAM, o padrão do perfil, o emulador travava no
+login — suba para 4 GB:
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+SDK=$HOME/Android/Sdk/cmdline-tools/latest/bin
+yes | $SDK/sdkmanager --install emulator "system-images;android-36;google_apis;x86_64"
+echo no | $SDK/avdmanager create avd -n Medium_Phone \
+  -k "system-images;android-36;google_apis;x86_64" -d pixel_6
+C=~/.android/avd/Medium_Phone.avd/config.ini
+sed -i 's/^hw.ramSize.*/hw.ramSize = 4096M/; s/^hw.keyboard = no/hw.keyboard = yes/' $C
+echo "hw.cpu.ncore = 4" >> $C
+```
+
+O AVD novo nasce com `hw.keyboard = no` (o teclado do computador não digita
+no emulador); o `sed` acima liga. Note os espaços em volta do `=` neste
+arquivo gerado pelo `avdmanager`.
+
+**Fechar e reabrir:** espere o processo anterior sair antes de lançar de
+novo. Senão o emulador recusa com "Running multiple emulators with the same
+AVD" e deixa `*.lock` em `~/.android/avd/Medium_Phone.avd/` — apague-os se
+não houver emulador rodando.
 
 **`R` (hot restart) não é confiável para mudança estrutural** — troca do widget
 raiz, do tema ou do tipo de um widget. O `flutter run` reporta "Restarted
@@ -158,7 +189,7 @@ testar acentuação no emulador, uma das duas:
 ```bash
 # 1) Desligar o teclado de hardware e usar o teclado na tela (long-press na
 #    vogal abre as variantes). Exige reiniciar o emulador.
-sed -i 's/^hw.keyboard=yes/hw.keyboard=no/' ~/.android/avd/Medium_Phone.avd/config.ini
+sed -i 's/^hw.keyboard = yes/hw.keyboard = no/' ~/.android/avd/Medium_Phone.avd/config.ini
 
 # 2) Ou copiar o texto acentuado no host e colar no emulador (o clipboard é
 #    compartilhado), sem mexer na configuração.
@@ -508,8 +539,9 @@ Atualize esta seção ao concluir cada fase.
       semanal proporcional + lista por dia). FAB só admin. Editores de
       evento e slot implementados com seletor de cor (`color_index`).
       Evento de vários dias marca todos os dias no calendário; dia inteiro
-      aceita intervalo; exclusão no editor (só admin).
-      TODO: detalhe do evento.
+      aceita intervalo; exclusão no editor (só admin). Detalhe do evento
+      (`/evento?id=`, `event_detail_screen.dart`), com Editar só para admin
+      (ver decisões no fim).
 - [x] Fase 7 — Tela Escalas — TabBar dinâmica de scale_types, seletor de
       período (weekly/monthly/adhoc), tabela com slots / lista sem slots,
       destaque "Você" (primaryContainer + Chip), resumo "N× no período".
@@ -572,22 +604,25 @@ Atualize esta seção ao concluir cada fase.
 
 **Ambiente**
 
-1. **JDK 17 e Android SDK 36.** O `sdkmanager` não existia (`cmdline-tools`
-   ausente) e falhava com o Java 8, que é o padrão do sistema. Instalado
+1. **JDK e Android SDK 36.** O `sdkmanager` não existia (`cmdline-tools`
+   ausente) e falhava com o Java 8, que era o padrão do sistema. Instalado
    `cmdline-tools`, licenças aceitas e `platforms;android-36` (exigido pelo
-   Flutter 3.44). Rodar sempre com:
+   Flutter 3.44). Era JDK 17; desde dez/2026 a máquina só tem o 21 (ver §2).
+   Rodar sempre com:
    ```bash
-   export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+   export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
    export ANDROID_HOME="$HOME/Android/Sdk"
    export PATH="$HOME/development/flutter/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
    ```
-2. **O emulador precisa de `setsid`.** Lançado como filho do shell da sessão,
-   ele morre quando o comando é reaped, e o `flutter run` reporta o sintoma
-   enganoso `Lost connection to device`. Use:
-   ```bash
-   setsid nohup $ANDROID_HOME/emulator/emulator -avd Medium_Phone \
-     > /tmp/emu.log 2>&1 < /dev/null & disown
-   ```
+2. **O emulador precisa sobreviver ao shell da sessão.** Lançado como filho
+   do shell, ele morre quando o comando termina, e o `flutter run` reporta o
+   sintoma enganoso `Lost connection to device`. Antes bastava `setsid nohup
+   … & disown`; em dez/2026 nem isso segurou com o agente, e o que funcionou
+   foi rodar o emulador como tarefa de segundo plano do próprio agente. O
+   mesmo `Lost connection` também aparece quando o emulador **cai** — veja o
+   código de saída: 132 é a GPU (use `-gpu swiftshader_indirect`, §3). Para
+   o `flutter run` sem terminal não se desligar sozinho, mantenha a entrada
+   aberta: `tail -f /dev/null | flutter run …`.
 3. **`adb shell input tap` usa pixels físicos** (1080×2400 no AVD), não as
    coordenadas da imagem escalada exibida no visualizador.
 
@@ -1174,6 +1209,32 @@ registro.
 7. Coberto por `test/ui/scale_tab_view_test.dart`: o toque abre o editor com o
    id certo na lista e na grade, e não abre nada para quem não pode editar.
 
+#### Detalhe do evento, e o editor que abria para qualquer obreiro (pós-Fase 10)
+
+Era o TODO da Fase 6. O toque no cartão do evento abria o **editor** para
+todo mundo: o obreiro via Salvar, a edição aparecia na tela dele e voltava no
+próximo sync, sem mensagem (`events_admin_write` exige `is_admin()`).
+
+1. **O toque abre `/evento?id=`** (`event_detail_screen.dart`), no molde do
+   detalhe do aviso: o evento vem do stream do cache
+   (`eventByIdProvider`), Editar fica no `trailing` da barra só para o admin,
+   e um evento excluído vira estado vazio. Excluir continua no fim do editor,
+   onde já estava — não foi duplicado no detalhe.
+2. **O router barra o editor para quem não é admin** (regra 4.6 do
+   `_redirect`, manda para `/agenda`). Esconder o caminho na tela não cobria
+   deep link nem rota empilhada.
+3. **Data por extenso, com o dia da semana** ("Quinta-feira, 10 de dezembro de
+   2026" + "19:00 – 21:00"), por `eventWhenLines`. Os dias saem de
+   `eventDayRange`, a mesma regra do calendário, inclusive o fim à
+   meia-noite que não ocupa o dia seguinte num evento com hora.
+4. **O "mapa" do TODO é um link, não um mapa embutido.** O local abre a busca
+   do Google Maps por texto (app, se instalado, ou navegador), no Android e
+   no iOS, sem SDK de mapas nem chave de API. Aceita o que o admin digitou,
+   seja endereço ou "Salão principal". **Anexos ficaram de fora**: o evento
+   não tem coluna para eles, e a capa já aparece em tamanho cheio.
+5. Coberto por `test/ui/event_detail_test.dart` (3 testes de tela + 6 do
+   texto de data) e 2 testes de guard em `test/auth/student_access_test.dart`.
+
 #### Copiar a escala da semana anterior (pós-Fase 10)
 
 Pedido de um usuário: a escala de uma semana costuma repetir a anterior, ou
@@ -1295,7 +1356,8 @@ Três pedidos sobre a aba Eventos.
    abrindo para obreiro comum, e o botão Salvar dele continua visível — uma
    edição feita por quem não é admin sai otimista e é revertida no sync, sem
    mensagem. É anterior a esta mudança e o conserto certo é a tela de detalhe
-   do evento, que o TODO da Fase 6 já prevê.
+   do evento, que o TODO da Fase 6 já prevê. (Feito — ver "Detalhe do
+   evento", mais abaixo.)
 10. Coberto por `test/core/event_days_test.dart` (15 testes de intervalo de
     dias, incluindo meia-noite, dia inteiro, virada de mês e o teto) e
     `test/ui/event_editor_test.dart` (6 testes de rótulo, campo de fim e

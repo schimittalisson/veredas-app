@@ -319,6 +319,15 @@
   "agenda_event_delete_confirm": "Excluir este evento?",
   "agenda_event_delete_message": "Ele sai da agenda de todo mundo. Para mudar data, horário ou local, edite em vez de excluir.",
   "agenda_event_deleted": "Evento excluído.",
+  "agenda_event_detail_title": "Evento",
+  "agenda_event_edit": "Editar",
+  "agenda_event_not_found": "Este evento foi removido.",
+  "agenda_event_open_map": "Abrir no mapa",
+  "agenda_event_map_error": "Não foi possível abrir o mapa.",
+  "agenda_event_until": "até {end}",
+  "@agenda_event_until": {
+    "placeholders": { "end": { "type": "String" } }
+  },
   "agenda_slot_title_label": "Título",
   "agenda_slot_weekday": "Dia da semana",
   "agenda_slot_starts_at": "Início",
