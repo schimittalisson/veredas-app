@@ -109,7 +109,7 @@ prova que o backup vale algo:
 ```bash
 gpg --decrypt --output /tmp/teste.jks ~/veredas-upload.jks.gpg
 
-/usr/lib/jvm/java-17-openjdk-amd64/bin/keytool -J-Duser.language=en \
+/usr/lib/jvm/java-21-openjdk-amd64/bin/keytool -J-Duser.language=en \
   -list -v -keystore /tmp/teste.jks -alias upload
 # O keytool pede a senha: digite a que você guardou no gerenciador.
 # Confirme no resultado:
@@ -131,7 +131,7 @@ sistema, então `grep "Owner"` não acha nada numa máquina em português. O
 
 ```bash
 export PATH="$HOME/development/flutter/bin:$PATH"
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 export ANDROID_HOME="$HOME/Android/Sdk"
 
 flutter build apk --release --dart-define-from-file=env/prod.json
