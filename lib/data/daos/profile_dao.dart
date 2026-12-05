@@ -31,7 +31,7 @@ class ProfileDao {
   }
 
   Future<void> upsertProfile(ProfileRow row) {
-    return db.into(db.profileRows).insertOnConflictUpdate(row);
+    return db.into(db.profileRows).upsert(row);
   }
 
   Future<void> removeProfile(String id) {
@@ -52,7 +52,7 @@ class ProfileDao {
   }
 
   Future<void> upsertInvite(InviteRow row) {
-    return db.into(db.inviteRows).insertOnConflictUpdate(row);
+    return db.into(db.inviteRows).upsert(row);
   }
 
   Future<void> removeInvite(String id) {

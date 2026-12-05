@@ -49,7 +49,7 @@ class AgendaRepository {
         'cover_image_url': coverImageUrl,
       },
       applyChange: () async {
-        await _db.into(_db.eventRows).insertOnConflictUpdate(
+        await _db.into(_db.eventRows).upsert(
               EventRow(
                 id: id,
                 title: title,
@@ -104,7 +104,7 @@ class AgendaRepository {
             .getSingleOrNull();
         if (existing == null) return;
 
-        await _db.into(_db.eventRows).insertOnConflictUpdate(
+        await _db.into(_db.eventRows).upsert(
               existing.copyWith(
                 title: title,
                 description: Value(description),
@@ -191,7 +191,7 @@ class AgendaRepository {
         'schedule': schedule,
       },
       applyChange: () async {
-        await _db.into(_db.weeklySlotRows).insertOnConflictUpdate(
+        await _db.into(_db.weeklySlotRows).upsert(
               WeeklySlotRow(
                 id: id,
                 schedule: schedule,
@@ -289,7 +289,7 @@ class AgendaRepository {
             .getSingleOrNull();
         if (existing == null) return;
 
-        await _db.into(_db.weeklySlotRows).insertOnConflictUpdate(
+        await _db.into(_db.weeklySlotRows).upsert(
               existing.copyWith(
                 weekday: weekday,
                 startsAtMinutes: startsAtMinutes,

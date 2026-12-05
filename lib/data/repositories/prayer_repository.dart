@@ -54,7 +54,7 @@ class PrayerRepository {
         'author_id': authorId,
       },
       applyChange: () async {
-        await _db.into(_db.prayerFeedRows).insertOnConflictUpdate(
+        await _db.into(_db.prayerFeedRows).upsert(
               PrayerFeedRow(
                 id: id,
                 authorId: authorId,
@@ -98,7 +98,7 @@ class PrayerRepository {
             .getSingleOrNull();
         if (existing == null) return;
 
-        await _db.into(_db.prayerFeedRows).insertOnConflictUpdate(
+        await _db.into(_db.prayerFeedRows).upsert(
               existing.copyWith(
                 title: title,
                 body: body,
@@ -144,7 +144,7 @@ class PrayerRepository {
             .getSingleOrNull();
         if (existing == null) return;
 
-        await _db.into(_db.prayerFeedRows).insertOnConflictUpdate(
+        await _db.into(_db.prayerFeedRows).upsert(
               existing.copyWith(
                 answeredAt: Value(now),
                 answerNote: Value(answerNote),
@@ -277,7 +277,7 @@ class PrayerRepository {
           'user_id': userId,
         },
         applyChange: () async {
-          await _db.into(_db.prayerFeedRows).insertOnConflictUpdate(
+          await _db.into(_db.prayerFeedRows).upsert(
                 row.copyWith(
                   isPraying: true,
                   prayingCount: row.prayingCount + 1,
@@ -295,7 +295,7 @@ class PrayerRepository {
         entity: 'prayer_interactions',
         rowId: postId,
         applyChange: () async {
-          await _db.into(_db.prayerFeedRows).insertOnConflictUpdate(
+          await _db.into(_db.prayerFeedRows).upsert(
                 row.copyWith(
                   isPraying: false,
                   prayingCount: row.prayingCount - 1,

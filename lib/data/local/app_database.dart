@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import 'package:veredas/data/local/tables.dart';
+
 // Estes dois imports parecem não usados neste arquivo, mas são obrigatórios: o
 // `app_database.g.dart` é um `part` desta biblioteca e portanto herda os
 // imports dela. Sem eles o gerado não resolve `AppRole` nem
@@ -9,6 +10,11 @@ import 'package:veredas/data/local/tables.dart';
 // pega, porque o analysis_options exclui `**/*.g.dart`.
 import 'package:veredas/data/local/converters.dart';
 import 'package:veredas/data/models/app_role.dart';
+
+// O upsert que grava as colunas nulas. Exportado daqui porque todo código que
+// escreve no cache já importa este arquivo, e o `insertOnConflictUpdate` do
+// drift é proibido em lib/ (ver upsert.dart).
+export 'package:veredas/data/local/upsert.dart';
 
 part 'app_database.g.dart';
 
@@ -45,7 +51,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -192,6 +198,19 @@ class AppDatabase extends _$AppDatabase {
           ]) {
             await _addColumnIfMissing(m, contentReportRows, column);
           }
+        }
+
+        // v10 — sem mudança de tabela. Até aqui, o upsert do drift omitia as
+        // colunas nulas, e um campo apagado no servidor (o local de um
+        // evento, o título de um aviso) ficou com o valor antigo no cache.
+        // O `upsert` novo grava o null, mas o pull incremental só traz o que
+        // mudou depois da marca d'água — o valor velho continuaria até
+        // alguém editar a linha de novo. Apagar as marcas d'água faz o
+        // próximo pull trazer cada entidade inteira uma vez, já com os nulos.
+        // Nas `fullReplace` não muda nada: elas não usam a marca. Ver
+        // `lib/data/local/upsert.dart`.
+        if (from < 10 && to >= 10) {
+          await delete(syncStates).go();
         }
       });
     },

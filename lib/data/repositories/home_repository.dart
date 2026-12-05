@@ -49,7 +49,7 @@ class HomeRepository {
         // que o cliente forje a autoria.
       },
       applyChange: () async {
-        await _db.into(_db.announcementRows).insertOnConflictUpdate(
+        await _db.into(_db.announcementRows).upsert(
               AnnouncementRow(
                 id: id,
                 authorId: authorId,
@@ -89,7 +89,7 @@ class HomeRepository {
             .getSingleOrNull();
         if (existing == null) return;
 
-        await _db.into(_db.announcementRows).insertOnConflictUpdate(
+        await _db.into(_db.announcementRows).upsert(
               existing.copyWith(
                 title: Value(title),
                 body: body,
@@ -326,8 +326,8 @@ class HomeRepository {
         'is_active': isActive,
       },
       applyChange: () async {
-        // Companion, e não `insertOnConflictUpdate` da linha: com
-        // `nullToAbsent` o rótulo apagado continuaria no cache.
+        // Companion com `Value(label)`: o rótulo apagado grava null (ver
+        // `upsert.dart` sobre o `nullToAbsent`).
         await (_db.update(_db.socialLinkRows)..where((t) => t.id.equals(id)))
             .write(
           SocialLinkRowsCompanion(

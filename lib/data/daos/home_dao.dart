@@ -30,7 +30,7 @@ class HomeDao {
   }
 
   Future<void> upsertAnnouncement(AnnouncementRow row) {
-    return db.into(db.announcementRows).insertOnConflictUpdate(row);
+    return db.into(db.announcementRows).upsert(row);
   }
 
   Future<void> removeAnnouncement(String id) {
@@ -51,7 +51,7 @@ class HomeDao {
   }
 
   Future<void> upsertBaseInfo(BaseInfoRow row) {
-    return db.into(db.baseInfoRows).insertOnConflictUpdate(row);
+    return db.into(db.baseInfoRows).upsert(row);
   }
 
   Future<void> removeBaseInfo(String id) {
@@ -76,7 +76,7 @@ class HomeDao {
   }
 
   Future<void> upsertSocialLink(SocialLinkRow row) {
-    return db.into(db.socialLinkRows).insertOnConflictUpdate(row);
+    return db.into(db.socialLinkRows).upsert(row);
   }
 
   Future<void> removeSocialLink(String id) {

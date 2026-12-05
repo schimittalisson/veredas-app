@@ -33,7 +33,8 @@ enum OutboxOp { insert, update, delete }
 ///   mantém consistência lógica — um `scale_assignment` não deveria aparecer
 ///   antes do seu `scale_type`.
 /// - [upsert]: converte JSON do Supabase (snake_case, ISO strings) e faz
-///   `insertOnConflictUpdate` no drift.
+///   `upsert` no drift (grava todas as colunas, inclusive as nulas — ver
+///   `lib/data/local/upsert.dart`).
 /// - [remove]: apaga a linha local pelo id.
 /// - [clear]: apaga todas as linhas locais (usado no `fullReplace`).
 /// - [restore]: reconstrói uma linha a partir do snapshot drift JSON
@@ -188,7 +189,7 @@ List<String> _strList(dynamic j) {
 // ---------------------------------------------------------------------------
 
 Future<void> _upsertProfile(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.profileRows).insertOnConflictUpdate(
+  await db.into(db.profileRows).upsert(
         ProfileRow(
           id: j['id'] as String,
           fullName: j['full_name'] as String,
@@ -213,7 +214,7 @@ Future<void> _clearProfile(AppDatabase db) async {
 }
 
 Future<void> _restoreProfile(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.profileRows).insertOnConflictUpdate(
+  await db.into(db.profileRows).upsert(
         ProfileRow.fromJson(j),
       );
 }
@@ -221,13 +222,12 @@ Future<void> _restoreProfile(AppDatabase db, Map<String, dynamic> j) async {
 // --- invites ---------------------------------------------------------------
 
 Future<void> _upsertInvite(AppDatabase db, Map<String, dynamic> j) async {
-  // Companion, e não a data class, de propósito: `insertOnConflictUpdate` de
-  // uma data class monta os valores com `toColumns(nullToAbsent: true)`, que
-  // OMITE as colunas nulas. Num convite que já está no cache, o admin tirar o
-  // teto de usos (`max_uses` → null) não limparia nada — o cache guardaria o
-  // teto antigo e a tela seguiria mostrando "Esgotado" até o convite sumir.
-  // Num Companion, `Value(null)` é "presente e nulo", e grava null.
-  await db.into(db.inviteRows).insertOnConflictUpdate(
+  // Companion com `Value` em cada coluna: foi o primeiro conserto do
+  // `nullToAbsent` (o admin tirar o teto de usos, `max_uses` → null, não
+  // limpava o cache, e a tela seguia mostrando "Esgotado"). Hoje o `upsert`
+  // grava os nulos também de uma data class (`upsert.dart`); o Companion
+  // ficou, e faz o mesmo.
+  await db.into(db.inviteRows).upsert(
         InviteRowsCompanion(
           id: Value(j['id'] as String),
           code: Value(j['code'] as String),
@@ -253,13 +253,13 @@ Future<void> _clearInvite(AppDatabase db) async {
 }
 
 Future<void> _restoreInvite(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.inviteRows).insertOnConflictUpdate(InviteRow.fromJson(j));
+  await db.into(db.inviteRows).upsert(InviteRow.fromJson(j));
 }
 
 // --- scale_types -----------------------------------------------------------
 
 Future<void> _upsertScaleType(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.scaleTypeRows).insertOnConflictUpdate(
+  await db.into(db.scaleTypeRows).upsert(
         ScaleTypeRow(
           id: j['id'] as String,
           slug: j['slug'] as String,
@@ -285,7 +285,7 @@ Future<void> _clearScaleType(AppDatabase db) async {
 
 Future<void> _restoreScaleType(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.scaleTypeRows)
-      .insertOnConflictUpdate(ScaleTypeRow.fromJson(j));
+      .upsert(ScaleTypeRow.fromJson(j));
 }
 
 // --- scale_managers (fullReplace, PK composta) -----------------------------
@@ -296,7 +296,7 @@ Future<void> _restoreScaleType(AppDatabase db, Map<String, dynamic> j) async {
 // um insert recusado.
 
 Future<void> _upsertScaleManager(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.scaleManagerRows).insertOnConflictUpdate(
+  await db.into(db.scaleManagerRows).upsert(
         ScaleManagerRow(
           scaleTypeId: j['scale_type_id'] as String,
           userId: j['user_id'] as String,
@@ -320,7 +320,7 @@ Future<void> _clearScaleManager(AppDatabase db) async {
 
 Future<void> _restoreScaleManager(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.scaleManagerRows)
-      .insertOnConflictUpdate(ScaleManagerRow.fromJson(j));
+      .upsert(ScaleManagerRow.fromJson(j));
 }
 
 // --- schedule_managers (fullReplace, PK composta) --------------------------
@@ -331,7 +331,7 @@ Future<void> _upsertScheduleManager(
   AppDatabase db,
   Map<String, dynamic> j,
 ) async {
-  await db.into(db.scheduleManagerRows).insertOnConflictUpdate(
+  await db.into(db.scheduleManagerRows).upsert(
         ScheduleManagerRow(
           schedule: j['schedule'] as String,
           userId: j['user_id'] as String,
@@ -358,7 +358,7 @@ Future<void> _restoreScheduleManager(
   Map<String, dynamic> j,
 ) async {
   await db.into(db.scheduleManagerRows)
-      .insertOnConflictUpdate(ScheduleManagerRow.fromJson(j));
+      .upsert(ScheduleManagerRow.fromJson(j));
 }
 
 // --- scale_assignments -----------------------------------------------------
@@ -367,7 +367,7 @@ Future<void> _upsertScaleAssignment(
   AppDatabase db,
   Map<String, dynamic> j,
 ) async {
-  await db.into(db.scaleAssignmentRows).insertOnConflictUpdate(
+  await db.into(db.scaleAssignmentRows).upsert(
         ScaleAssignmentRow(
           id: j['id'] as String,
           scaleTypeId: j['scale_type_id'] as String,
@@ -401,13 +401,13 @@ Future<void> _restoreScaleAssignment(
   Map<String, dynamic> j,
 ) async {
   await db.into(db.scaleAssignmentRows)
-      .insertOnConflictUpdate(ScaleAssignmentRow.fromJson(j));
+      .upsert(ScaleAssignmentRow.fromJson(j));
 }
 
 // --- events ----------------------------------------------------------------
 
 Future<void> _upsertEvent(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.eventRows).insertOnConflictUpdate(
+  await db.into(db.eventRows).upsert(
         EventRow(
           id: j['id'] as String,
           title: j['title'] as String,
@@ -434,7 +434,7 @@ Future<void> _clearEvent(AppDatabase db) async {
 }
 
 Future<void> _restoreEvent(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.eventRows).insertOnConflictUpdate(EventRow.fromJson(j));
+  await db.into(db.eventRows).upsert(EventRow.fromJson(j));
 }
 
 // --- weekly_slots ----------------------------------------------------------
@@ -443,7 +443,7 @@ Future<void> _restoreEvent(AppDatabase db, Map<String, dynamic> j) async {
 // minutos desde meia-noite no drift.
 
 Future<void> _upsertWeeklySlot(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.weeklySlotRows).insertOnConflictUpdate(
+  await db.into(db.weeklySlotRows).upsert(
         WeeklySlotRow(
           id: j['id'] as String,
           weekday: _intReq(j['weekday']),
@@ -474,7 +474,7 @@ Future<void> _clearWeeklySlot(AppDatabase db) async {
 
 Future<void> _restoreWeeklySlot(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.weeklySlotRows)
-      .insertOnConflictUpdate(WeeklySlotRow.fromJson(j));
+      .upsert(WeeklySlotRow.fromJson(j));
 }
 
 // --- prayer_feed (view, fullReplace) ---------------------------------------
@@ -484,7 +484,7 @@ Future<void> _restoreWeeklySlot(AppDatabase db, Map<String, dynamic> j) async {
 // resultados, e o clear+reinsert reflete isso automaticamente.
 
 Future<void> _upsertPrayerFeed(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.prayerFeedRows).insertOnConflictUpdate(
+  await db.into(db.prayerFeedRows).upsert(
         PrayerFeedRow(
           id: j['id'] as String,
           authorId: j['author_id'] as String,
@@ -514,13 +514,13 @@ Future<void> _clearPrayerFeed(AppDatabase db) async {
 
 Future<void> _restorePrayerFeed(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.prayerFeedRows)
-      .insertOnConflictUpdate(PrayerFeedRow.fromJson(j));
+      .upsert(PrayerFeedRow.fromJson(j));
 }
 
 // --- prayer_comments -------------------------------------------------------
 
 Future<void> _upsertPrayerComment(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.prayerCommentRows).insertOnConflictUpdate(
+  await db.into(db.prayerCommentRows).upsert(
         PrayerCommentRow(
           id: j['id'] as String,
           postId: j['post_id'] as String,
@@ -545,15 +545,20 @@ Future<void> _restorePrayerComment(
   Map<String, dynamic> j,
 ) async {
   await db.into(db.prayerCommentRows)
-      .insertOnConflictUpdate(PrayerCommentRow.fromJson(j));
+      .upsert(PrayerCommentRow.fromJson(j));
 }
 
 // --- announcements ---------------------------------------------------------
 
 Future<void> _upsertAnnouncement(AppDatabase db, Map<String, dynamic> j) async {
   // Denormaliza author_name do cache de profiles. Como profiles é sincronizado
-  // antes (order: 0), o nome já está disponível aqui. Se o profile ainda não
-  // foi sincronizado, authorName fica null — o próximo sync corrigirá.
+  // antes (order: 0), o nome já está disponível aqui.
+  //
+  // Sem o perfil no cache (membro removido sai dele, porque o sync descarta
+  // lápides), fica o nome já copiado antes, se for do mesmo autor. O `upsert`
+  // grava as colunas nulas, e sem isto o aviso de quem saiu da base perderia
+  // o nome no primeiro pull depois de editado. Antes ele ficava por acaso:
+  // o upsert do drift omitia o null.
   String? authorName;
   final authorId = j['author_id'] as String?;
   if (authorId != null) {
@@ -561,9 +566,15 @@ Future<void> _upsertAnnouncement(AppDatabase db, Map<String, dynamic> j) async {
           ..where((t) => t.id.equals(authorId)))
         .getSingleOrNull();
     authorName = profile?.fullName;
+    if (authorName == null) {
+      final cached = await (db.select(db.announcementRows)
+            ..where((t) => t.id.equals(j['id'] as String)))
+          .getSingleOrNull();
+      if (cached?.authorId == authorId) authorName = cached?.authorName;
+    }
   }
 
-  await db.into(db.announcementRows).insertOnConflictUpdate(
+  await db.into(db.announcementRows).upsert(
         AnnouncementRow(
           id: j['id'] as String,
           authorId: authorId,
@@ -590,13 +601,13 @@ Future<void> _restoreAnnouncement(
   Map<String, dynamic> j,
 ) async {
   await db.into(db.announcementRows)
-      .insertOnConflictUpdate(AnnouncementRow.fromJson(j));
+      .upsert(AnnouncementRow.fromJson(j));
 }
 
 // --- base_info -------------------------------------------------------------
 
 Future<void> _upsertBaseInfo(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.baseInfoRows).insertOnConflictUpdate(
+  await db.into(db.baseInfoRows).upsert(
         BaseInfoRow(
           id: j['id'] as String,
           key: j['key'] as String,
@@ -618,18 +629,16 @@ Future<void> _clearBaseInfo(AppDatabase db) async {
 
 Future<void> _restoreBaseInfo(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.baseInfoRows)
-      .insertOnConflictUpdate(BaseInfoRow.fromJson(j));
+      .upsert(BaseInfoRow.fromJson(j));
 }
 
 // --- social_links ----------------------------------------------------------
 
-/// Companion com `Value` em cada coluna, e não a linha inteira: o
-/// `insertOnConflictUpdate(SocialLinkRow(...))` monta os valores com
-/// `nullToAbsent: true` e **omite** as colunas nulas, então o admin apagar o
-/// rótulo no servidor não apagaria o rótulo no cache dos outros. Mesmo
-/// conserto de `_upsertInvite`.
+/// Companion com `Value` em cada coluna, do mesmo conserto de
+/// `_upsertInvite` (o rótulo apagado no servidor ficava no cache dos outros).
+/// Com o `upsert` de hoje uma data class também serviria.
 Future<void> _upsertSocialLink(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.socialLinkRows).insertOnConflictUpdate(
+  await db.into(db.socialLinkRows).upsert(
         SocialLinkRowsCompanion(
           id: Value(j['id'] as String),
           platform: Value(j['platform'] as String),
@@ -652,13 +661,13 @@ Future<void> _clearSocialLink(AppDatabase db) async {
 
 Future<void> _restoreSocialLink(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.socialLinkRows)
-      .insertOnConflictUpdate(SocialLinkRow.fromJson(j));
+      .upsert(SocialLinkRow.fromJson(j));
 }
 
 // --- documents -------------------------------------------------------------
 
 Future<void> _upsertDocument(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.documentRows).insertOnConflictUpdate(
+  await db.into(db.documentRows).upsert(
         DocumentRow(
           id: j['id'] as String,
           title: j['title'] as String,
@@ -683,7 +692,7 @@ Future<void> _clearDocument(AppDatabase db) async {
 }
 
 Future<void> _restoreDocument(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.documentRows).insertOnConflictUpdate(DocumentRow.fromJson(j));
+  await db.into(db.documentRows).upsert(DocumentRow.fromJson(j));
 }
 
 // ---------------------------------------------------------------------------
@@ -697,7 +706,7 @@ Future<void> _restoreDocument(AppDatabase db, Map<String, dynamic> j) async {
 // --- laundry ----------------------------------------------------------------
 
 Future<void> _upsertLaundryMachine(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.laundryMachineRows).insertOnConflictUpdate(
+  await db.into(db.laundryMachineRows).upsert(
         LaundryMachineRow(
           id: j['id'] as String,
           name: j['name'] as String,
@@ -719,11 +728,11 @@ Future<void> _clearLaundryMachine(AppDatabase db) async {
 
 Future<void> _restoreLaundryMachine(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.laundryMachineRows)
-      .insertOnConflictUpdate(LaundryMachineRow.fromJson(j));
+      .upsert(LaundryMachineRow.fromJson(j));
 }
 
 Future<void> _upsertLaundryTimeSlot(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.laundryTimeSlotRows).insertOnConflictUpdate(
+  await db.into(db.laundryTimeSlotRows).upsert(
         LaundryTimeSlotRow(
           id: j['id'] as String,
           startsAtMinutes: _timeToMinutes(j['starts_at']),
@@ -745,11 +754,11 @@ Future<void> _clearLaundryTimeSlot(AppDatabase db) async {
 
 Future<void> _restoreLaundryTimeSlot(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.laundryTimeSlotRows)
-      .insertOnConflictUpdate(LaundryTimeSlotRow.fromJson(j));
+      .upsert(LaundryTimeSlotRow.fromJson(j));
 }
 
 Future<void> _upsertLaundryBlock(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.laundryBlockRows).insertOnConflictUpdate(
+  await db.into(db.laundryBlockRows).upsert(
         LaundryBlockRow(
           id: j['id'] as String,
           machineId: j['machine_id'] as String,
@@ -771,12 +780,12 @@ Future<void> _clearLaundryBlock(AppDatabase db) async {
 
 Future<void> _restoreLaundryBlock(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.laundryBlockRows)
-      .insertOnConflictUpdate(LaundryBlockRow.fromJson(j));
+      .upsert(LaundryBlockRow.fromJson(j));
 }
 
 Future<void> _upsertLaundryReservation(
     AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.laundryReservationRows).insertOnConflictUpdate(
+  await db.into(db.laundryReservationRows).upsert(
         LaundryReservationRow(
           id: j['id'] as String,
           machineId: j['machine_id'] as String,
@@ -803,7 +812,7 @@ Future<void> _clearLaundryReservation(AppDatabase db) async {
 Future<void> _restoreLaundryReservation(
     AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.laundryReservationRows)
-      .insertOnConflictUpdate(LaundryReservationRow.fromJson(j));
+      .upsert(LaundryReservationRow.fromJson(j));
 }
 
 // --- content_reports / user_blocks (moderação) ----------------------------
@@ -812,7 +821,7 @@ Future<void> _upsertContentReport(AppDatabase db, Map<String, dynamic> j) async 
   // Companion pelo mesmo motivo de `_upsertInvite`: `resolved_at` volta a ser
   // null se um admin reabrir a denúncia pelo banco, e a data class omitiria a
   // coluna nula no upsert.
-  await db.into(db.contentReportRows).insertOnConflictUpdate(
+  await db.into(db.contentReportRows).upsert(
         ContentReportRowsCompanion(
           id: Value(j['id'] as String),
           reporterId: Value(j['reporter_id'] as String),
@@ -842,11 +851,11 @@ Future<void> _clearContentReport(AppDatabase db) async {
 
 Future<void> _restoreContentReport(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.contentReportRows)
-      .insertOnConflictUpdate(ContentReportRow.fromJson(j));
+      .upsert(ContentReportRow.fromJson(j));
 }
 
 Future<void> _upsertUserBlock(AppDatabase db, Map<String, dynamic> j) async {
-  await db.into(db.userBlockRows).insertOnConflictUpdate(
+  await db.into(db.userBlockRows).upsert(
         UserBlockRow(
           blockedId: j['blocked_id'] as String,
           createdAt: _dtReq(j['created_at']),
@@ -866,7 +875,7 @@ Future<void> _clearUserBlock(AppDatabase db) async {
 
 Future<void> _restoreUserBlock(AppDatabase db, Map<String, dynamic> j) async {
   await db.into(db.userBlockRows)
-      .insertOnConflictUpdate(UserBlockRow.fromJson(j));
+      .upsert(UserBlockRow.fromJson(j));
 }
 
 final List<SyncEntity> syncEntities = [

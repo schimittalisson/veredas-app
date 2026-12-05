@@ -32,7 +32,7 @@ class ScalesDao {
   }
 
   Future<void> upsertScaleType(ScaleTypeRow row) {
-    return db.into(db.scaleTypeRows).insertOnConflictUpdate(row);
+    return db.into(db.scaleTypeRows).upsert(row);
   }
 
   Future<void> removeScaleType(String id) {
@@ -60,7 +60,7 @@ class ScalesDao {
   }
 
   Future<void> upsertScaleManager(ScaleManagerRow row) {
-    return db.into(db.scaleManagerRows).insertOnConflictUpdate(row);
+    return db.into(db.scaleManagerRows).upsert(row);
   }
 
   Future<void> removeScaleManager(String scaleTypeId, String userId) {
@@ -105,7 +105,7 @@ class ScalesDao {
   }
 
   Future<void> upsertAssignment(ScaleAssignmentRow row) {
-    return db.into(db.scaleAssignmentRows).insertOnConflictUpdate(row);
+    return db.into(db.scaleAssignmentRows).upsert(row);
   }
 
   Future<void> removeAssignment(String id) {

@@ -332,6 +332,12 @@ migration atômica: um passo que falha deixa os anteriores gravados com a versã
 antiga, e na abertura seguinte tudo roda de novo sobre um cache meio migrado.
 Isso derrubou o 1.1.0 (ver "A migration v9 que não deixava o app abrir").
 
+**Upsert no cache é `.upsert(...)`, nunca `insertOnConflictUpdate`.** O do
+drift omite as colunas nulas de uma data class, e um campo apagado nunca sai
+do cache. O `upsert` (`lib/data/local/upsert.dart`, exportado pelo
+`app_database.dart`) grava a linha inteira, e `test/core/upsert_guard_test.dart`
+reprova o outro em `lib/`.
+
 O CalorieMate usa `onUpgrade: (m, from, to) => m.createAll()`. **Isso está
 errado** — `createAll` só cria tabelas inexistentes, então uma mudança de coluna
 falha em silêncio e o app quebra em produção. Escreva steps de migration de
@@ -1037,7 +1043,8 @@ almoço) e, opcionalmente, um responsável geral sobre elas.
    `update(...).write(Companion(...))`, em que `Value(null)` grava null.
    **O mesmo padrão está em `agenda_repository`, `home_repository`,
    `prayer_repository` e `documents_repository`** e continua lá: não foi tocado
-   por estar fora do escopo do pedido.
+   por estar fora do escopo do pedido. (Corrigido em todo o app — ver "Campo
+   apagado não saía do cache", mais abaixo.)
 
 #### Convite sem limite de usos e edição do convite (pós-Fase 10)
 
@@ -1071,7 +1078,8 @@ criar outro com o mesmo código esbarra no índice único em `upper(code)`.
    `Value(null)` grava null. Coberto por teste (`test/sync/invites_test.dart`).
    **Os outros `_upsertX` de `sync_entity.dart` continuam com o padrão antigo**
    e têm o mesmo defeito para qualquer coluna nula — não foram tocados por
-   estarem fora do escopo do pedido.
+   estarem fora do escopo do pedido. (Corrigido em todo o app — ver "Campo
+   apagado não saía do cache", mais abaixo.)
 5. **Cache: schemaVersion 5 → 6.** O SQLite não afrouxa um NOT NULL com ALTER
    TABLE, então a v6 usa `m.alterTable(TableMigration(inviteRows))`, que recria
    a tabela e copia as linhas. Nenhum valor muda de significado: quem tinha
@@ -2089,3 +2097,48 @@ orações de uma vez, a cada mudança na tabela.
     antes do corte, detalhe fora da página) e
     `test/ui/prayer_wall_pagination_test.dart` (2, com a tela real: abre com
     uma página só, e rolar chega à oração mais antiga).
+
+#### Campo apagado não saía do cache (pós-Fase 10)
+
+Bug conhecido desde as escalas em equipe, consertado três vezes em pontos
+isolados (atribuição, convite, rede social) e deixado no resto "por estar fora
+do escopo". Exemplo real: o admin apagava o local de um evento e todo aparelho
+que já tinha o evento — **inclusive o do próprio admin** — continuava
+mostrando o local antigo, para sempre.
+
+1. **A causa é uma só.** `insertOnConflictUpdate` monta os valores com
+   `toColumns(nullToAbsent: true)`, que omite as colunas nulas de uma data
+   class, no INSERT e no `DO UPDATE SET`. Valia nos três caminhos: o pull
+   (`_upsertX` de `sync_entity.dart`), a escrita otimista (`existing.copyWith(
+   location: Value(null))` não apagava nada) e o rollback de escrita recusada
+   (o `restore` não devolvia o null de antes). O pull nunca corrigia: manda o
+   mesmo null, omitido de novo.
+2. **Conserto num lugar só: `upsert`** (`lib/data/local/upsert.dart`), uma
+   extensão de `InsertStatement` que embrulha a linha e devolve
+   `toColumns(false)` ao drift. Os Companions ignoram a flag, então os que já
+   existiam continuam iguais. Todas as chamadas de `lib/` foram trocadas, e
+   é exportado pelo `app_database.dart` para que código novo o tenha sem
+   import a mais. Trocar cada chamada por um Companion à mão seria o mesmo
+   conserto em 40 lugares, e o 41º esqueceria.
+3. **Um teste reprova `insertOnConflictUpdate` em `lib/`**
+   (`test/core/upsert_guard_test.dart`). A armadilha não dá erro, só dado
+   velho, e já tinha voltado três vezes.
+4. **O nome do autor do aviso é a única coluna que não vem do servidor**: é
+   copiado do cache de perfis no pull. Sem o perfil (membro removido sai do
+   cache), o nome que já estava fica, se o autor for o mesmo. Antes ficava por
+   acaso, pelo próprio bug; com o `upsert` viraria vazio.
+5. **Nenhuma escrita dependia do comportamento antigo.** As que montam a linha
+   do zero são criações (id novo); as edições partem da linha existente
+   (`copyWith`) ou de Companion. Conferido em todos os repositórios.
+6. **Cache: schemaVersion 9 → 10, só para apagar as marcas d'água.** O
+   valor velho que já estava num aparelho não sairia sozinho: o pull
+   incremental só traz o que mudou depois da marca, e a linha com o campo
+   apagado já tinha passado. Sem marca, o primeiro pull depois da atualização
+   traz cada entidade inteira uma vez, já gravando os nulos. Apaga a tabela
+   `sync_states` toda, e não uma lista de nomes: as `fullReplace` não usam a
+   marca, e uma lista escrita à mão envelheceria. Não toca a outbox.
+7. Sem mudança no servidor.
+8. Coberto por `test/sync/null_columns_test.dart` (8 testes: pull de evento e
+   de aviso, edição que apaga campo, rollback de escrita recusada, nome do
+   autor, a v10), dos quais 6 confirmados falhando no código antigo, e pelo
+   guarda (confirmado reprovando uma chamada nova).

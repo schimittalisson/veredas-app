@@ -59,7 +59,7 @@ class ScalesRepository {
         'notes': notes,
       },
       applyChange: () async {
-        await _db.into(_db.scaleAssignmentRows).insertOnConflictUpdate(
+        await _db.into(_db.scaleAssignmentRows).upsert(
               ScaleAssignmentRow(
                 id: id,
                 scaleTypeId: scaleTypeId,
@@ -115,13 +115,10 @@ class ScalesRepository {
         'notes': notes,
       },
       applyChange: () async {
-        // UPDATE com companion, e não `insertOnConflictUpdate` da linha
-        // inteira: o upsert do drift monta os valores com
-        // `toColumns(nullToAbsent: true)`, que **omite** as colunas nulas para
-        // deixar o default agir. O efeito num update é que limpar um campo não
-        // limpa nada — tirar o responsável geral deixaria o antigo no cache
-        // até o próximo pull, e a tela mostraria alguém que já não responde
-        // pela escala. No companion, `Value(null)` é presente e grava null.
+        // UPDATE com companion: `Value(null)` é presente e grava null. Foi o
+        // primeiro lugar onde o `nullToAbsent` do upsert do drift apareceu
+        // (tirar o responsável geral deixava o antigo no cache); hoje o
+        // `upsert` do app também grava os nulos (`upsert.dart`).
         await (_db.update(_db.scaleAssignmentRows)
               ..where((t) => t.id.equals(id)))
             .write(
@@ -353,7 +350,7 @@ class ScalesRepository {
         'is_active': true,
       },
       applyChange: () async {
-        await _db.into(_db.scaleTypeRows).insertOnConflictUpdate(
+        await _db.into(_db.scaleTypeRows).upsert(
               ScaleTypeRow(
                 id: id,
                 slug: slug,

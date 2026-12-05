@@ -143,7 +143,7 @@ class SyncService {
   }
 
   Future<void> _setSyncState(String entity, DateTime lastSyncedAt) async {
-    await db.into(db.syncStates).insertOnConflictUpdate(
+    await db.into(db.syncStates).upsert(
           SyncStatesCompanion.insert(
             entity: entity,
             lastSyncedAt: Value(lastSyncedAt),
@@ -161,7 +161,7 @@ class SyncService {
   }
 
   Future<void> _setSyncError(String entity, String error) async {
-    await db.into(db.syncStates).insertOnConflictUpdate(
+    await db.into(db.syncStates).upsert(
           SyncStatesCompanion.insert(
             entity: entity,
             lastError: Value(error),

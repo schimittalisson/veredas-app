@@ -74,7 +74,7 @@ class LaundryRepository {
         'is_active': true,
       },
       applyChange: () async {
-        await _db.into(_db.laundryMachineRows).insertOnConflictUpdate(
+        await _db.into(_db.laundryMachineRows).upsert(
               LaundryMachineRow(
                 id: id,
                 name: name,
@@ -113,7 +113,7 @@ class LaundryRepository {
       },
       queryExisting: () async => previous.toJson(),
       applyChange: () async {
-        await _db.into(_db.laundryMachineRows).insertOnConflictUpdate(
+        await _db.into(_db.laundryMachineRows).upsert(
               previous.copyWith(
                 name: name,
                 note: Value(note),
@@ -167,7 +167,7 @@ class LaundryRepository {
         'is_active': true,
       },
       applyChange: () async {
-        await _db.into(_db.laundryTimeSlotRows).insertOnConflictUpdate(
+        await _db.into(_db.laundryTimeSlotRows).upsert(
               LaundryTimeSlotRow(
                 id: id,
                 startsAtMinutes: startsAtMinutes,
@@ -225,7 +225,7 @@ class LaundryRepository {
         'reason': reason,
       },
       applyChange: () async {
-        await _db.into(_db.laundryBlockRows).insertOnConflictUpdate(
+        await _db.into(_db.laundryBlockRows).upsert(
               LaundryBlockRow(
                 id: id,
                 machineId: machineId,

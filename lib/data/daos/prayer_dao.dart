@@ -77,7 +77,7 @@ class PrayerDao {
   /// a entrada na outbox envia o INSERT/DELETE ao servidor. O próximo pull
   /// (fullReplace da view) corrige qualquer divergência.
   Future<void> togglePraying(PrayerFeedRow row, bool isNowPraying) {
-    return db.into(db.prayerFeedRows).insertOnConflictUpdate(
+    return db.into(db.prayerFeedRows).upsert(
           row.copyWith(
             isPraying: isNowPraying,
             prayingCount:
@@ -87,7 +87,7 @@ class PrayerDao {
   }
 
   Future<void> upsertPost(PrayerFeedRow row) {
-    return db.into(db.prayerFeedRows).insertOnConflictUpdate(row);
+    return db.into(db.prayerFeedRows).upsert(row);
   }
 
   Future<void> removePost(String id) {
@@ -163,7 +163,7 @@ class PrayerDao {
   }
 
   Future<void> upsertComment(PrayerCommentRow row) {
-    return db.into(db.prayerCommentRows).insertOnConflictUpdate(row);
+    return db.into(db.prayerCommentRows).upsert(row);
   }
 
   Future<void> removeComment(String id) {

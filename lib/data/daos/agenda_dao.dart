@@ -31,7 +31,7 @@ class AgendaDao {
   }
 
   Future<void> upsertEvent(EventRow row) {
-    return db.into(db.eventRows).insertOnConflictUpdate(row);
+    return db.into(db.eventRows).upsert(row);
   }
 
   Future<void> removeEvent(String id) {
@@ -64,7 +64,7 @@ class AgendaDao {
   }
 
   Future<void> upsertWeeklySlot(WeeklySlotRow row) {
-    return db.into(db.weeklySlotRows).insertOnConflictUpdate(row);
+    return db.into(db.weeklySlotRows).upsert(row);
   }
 
   Future<void> removeWeeklySlot(String id) {

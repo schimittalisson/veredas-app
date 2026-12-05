@@ -23,7 +23,7 @@ class OutboxHelper {
   /// composta).
   /// [payload] — corpo JSON enviado ao servidor (formato PostgREST:
   /// snake_case, ISO strings). Para delete, pode ser vazio.
-  /// [applyChange] — aplica a mudança otimista no cache (ex.: insertOnConflictUpdate).
+  /// [applyChange] — aplica a mudança otimista no cache (ex.: `upsert`).
   /// [capturePrevious] — devolve o snapshot da linha antes da mudança, para
   /// rollback. Para insert, devolve null. Para update/delete, devolve
   /// `row.toJson()` da linha atual (ou null se não existe).

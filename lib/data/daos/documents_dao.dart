@@ -64,7 +64,7 @@ class DocumentsDao {
   }
 
   Future<void> upsertDocument(DocumentRow row) {
-    return db.into(db.documentRows).insertOnConflictUpdate(row);
+    return db.into(db.documentRows).upsert(row);
   }
 
   Future<void> removeDocument(String id) {
